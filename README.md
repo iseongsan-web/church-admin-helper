@@ -152,4 +152,4 @@ python3 tests/run_tests.py scenario1  # 하나만
 
 - 최신 Chrome/Edge/Safari/Android·iOS 브라우저
 - Apps Script 런타임 V8, 표준시간대 `Asia/Seoul`
-- 고급 Google 서비스(캘린더/드라이브)를 켤 필요가 없습니다. (캘린더는 REST, PDF 변환은 Drive 업로드 변환 사용)
+- **고급 Google 서비스 `Calendar`(v3)·`Drive`(v3)가 켜져 있어야 합니다.** 편집기 왼쪽 **서비스 +** 에서 추가하며, 이 설정은 `gas-backend/appsscript.json`(`dependencies.enabledAdvancedServices`)에 들어 있습니다. 캘린더 REST 호출과 PDF→Google 문서 변환에 필요합니다.
