@@ -54,7 +54,7 @@ const CFG = Object.freeze({
   },
   CATEGORIES: ['예배', '회의', '교육', '봉사', '교회행사', '연간알림', '기타'],
   ROLE_KEYS: ['설교자', '기도', '찬양', '봉헌', '안내', '특송', '기타'],
-  MAX_UPLOAD_BYTES: 5 * 1024 * 1024,
+  MAX_UPLOAD_BYTES: 4 * 1024 * 1024,
   AUTH_FAIL_WINDOW_SEC: 600,
   AUTH_FAIL_LIMIT: 60
 });
@@ -175,12 +175,12 @@ function handleRequest_(req) {
       }
     });
   }
+  if (isAuthThrottled_()) {
+    return json_({ ok: false, code: 'AUTH_LIMIT', error: '토큰 입력 실패가 너무 많습니다. 잠시 후 다시 시도하세요.' });
+  }
   if (!verifyToken_(req && req.token)) {
     noteAuthFailure_();
     return json_({ ok: false, code: 'AUTH', error: '관리자 토큰이 올바르지 않습니다.' });
-  }
-  if (isAuthThrottled_()) {
-    return json_({ ok: false, code: 'AUTH_LIMIT', error: '토큰 입력 실패가 너무 많습니다. 잠시 후 다시 시도하세요.' });
   }
   try {
     switch (action) {
@@ -1257,7 +1257,7 @@ function apiInboxUpload_(req) {
   if (!/\.(txt|csv|json|md|pdf)$/i.test(fileName)) throw userError_('TXT, CSV, JSON, MD, PDF 파일만 올릴 수 있습니다.');
   let bytes;
   try { bytes = Utilities.base64Decode(base64); } catch (err) { throw userError_('파일 내용을 읽지 못했습니다.'); }
-  if (bytes.length > CFG.MAX_UPLOAD_BYTES) throw userError_('파일이 너무 큽니다. 5MB 이하 파일만 올릴 수 있습니다.');
+  if (bytes.length > CFG.MAX_UPLOAD_BYTES) throw userError_('파일이 너무 큽니다. 4MB 이하 파일만 올릴 수 있습니다.');
   const folder = getInboxFolder_();
   if (!folder) throw userError_('일정관리 폴더를 찾을 수 없습니다. 설정에서 폴더를 확인하세요.', 'SETUP_REQUIRED');
   const mime = mimeForName_(fileName);
@@ -1297,15 +1297,20 @@ function processOneInboxFile_(ss, file) {
       throw new Error('일정을 해석하지 못했습니다: ' + reason);
     }
     const result = applyParsedEvents_(ss, parsed.items, name);
-    if (result.created + result.updated === 0) throw new Error('반영된 일정이 없습니다.');
-    file.setTrashed(true);
+    if (result.created + result.updated + result.skipped === 0) throw new Error('반영된 일정이 없습니다.');
+    let trashNote = '삭제됨(휴지통)';
+    let trashed = true;
+    try { file.setTrashed(true); } catch (trashErr) {
+      trashed = false;
+      trashNote = '휴지통 이동 실패: ' + (trashErr && trashErr.message || trashErr);
+    }
     const detailBits = [];
     if (parsed.errors.length) detailBits.push('무시한 줄 ' + parsed.errors.length + '개: ' + parsed.errors.slice(0, 3).join(' / '));
     if (result.skipped) detailBits.push('변경 없음 ' + result.skipped + '건');
-    logInbox_(ss, now, name, id, '성공', result.created, result.updated, detailBits.join(' | '), '', '삭제됨(휴지통)');
+    logInbox_(ss, now, name, id, '성공', result.created, result.updated, detailBits.join(' | '), '', trashNote);
     return {
       ok: true, file: name, fileId: id, created: result.created, updated: result.updated,
-      skipped: result.skipped || 0, warnings: parsed.errors.slice(0, 5), trashed: true
+      skipped: result.skipped || 0, warnings: parsed.errors.slice(0, 5), trashed: trashed
     };
   } catch (err) {
     const msg = String(err && err.message || err);

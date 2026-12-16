@@ -924,7 +924,7 @@
     switch (r.baseType) {
       case 'MONTH_DAY': return '매년 ' + r.month + '월 ' + r.day + '일';
       case 'EASTER': var off = Number(r.easterOffset || 0); return '부활절 ' + (off >= 0 ? '+' : '') + off + '일';
-      case 'NTH_WEEKDAY': return '매년 ' + r.month + '월 ' + (Number(r.week) === -1 ? '마지막' : r.week + '째') + ' ' + WDAY[Number(r.weekday)] + '요일';
+      case 'NTH_WEEKDAY': return '매년 ' + r.month + '월 ' + (Number(r.week) === -1 ? '마지막 주' : r.week + '째 주') + ' ' + WDAY[Number(r.weekday)] + '요일';
       case 'FIXED': return '매년 ' + String(r.fixedDate || '').slice(5, 7) + '월 ' + String(r.fixedDate || '').slice(8, 10) + '일 (기준일 ' + (r.fixedDate || '') + ')';
     }
     return '';
@@ -1099,7 +1099,7 @@
 
     return '<div class="view-head"><div><h1 class="view-title">파일 · 일정관리 폴더</h1>' +
       '<p class="view-sub">PDF·TXT 등을 올려 일정으로 등록하거나, 드라이브 「일정관리」 폴더를 지금 처리합니다.</p></div></div>' +
-      '<div class="card"><div class="card-head"><h3 class="card-title">📤 파일로 일정 등록 <span class="sub">TXT · CSV · JSON · MD · PDF (5MB 이하)</span></h3></div>' +
+      '<div class="card"><div class="card-head"><h3 class="card-title">📤 파일로 일정 등록 <span class="sub">TXT · CSV · JSON · MD · PDF (4MB 이하)</span></h3></div>' +
         '<div class="card-body">' +
           '<div class="upload-box">' +
             '<input type="file" id="uploadFile" accept=".txt,.csv,.json,.md,.pdf,text/plain,text/csv,application/json,application/pdf">' +
@@ -1165,7 +1165,7 @@
     var input = byId('uploadFile');
     var f = input && input.files && input.files[0];
     if (!f) { toast('파일을 먼저 선택하세요.', 'err'); return; }
-    if (f.size > 5 * 1024 * 1024) { toast('5MB 이하 파일만 올릴 수 있습니다.', 'err'); return; }
+    if (f.size > 4 * 1024 * 1024) { toast('4MB 이하 파일만 올릴 수 있습니다.', 'err'); return; }
     var btn = $('[data-act="do-upload"]'); if (btn) { btn.disabled = true; btn.textContent = '처리 중…'; }
     var reader = new FileReader();
     reader.onload = function () {
@@ -1367,7 +1367,7 @@
       case 'edit-event': { var ev = findEvent(id); if (ev) openEventModal(ev, {}); break; }
       case 'delete-event': deleteEvent(id); break;
       case 'restore-event': restoreEvent(id); break;
-      case 'toggle-trash': state.ui.ev.trash = !state.ui.ev.trash; render(); break;
+      case 'toggle-trash': state.ui.ev.trash = !state.ui.ev.trash; state.ui.ev.q = ''; state.ui.ev.cat = ''; if (state.ui.ev.trash) state.ui.ev.period = 'all'; render(); break;
       case 'save-manager': saveManager(el.getAttribute('data-sunday')); break;
       case 'roster-add': openRosterModal(null); break;
       case 'roster-edit': {
