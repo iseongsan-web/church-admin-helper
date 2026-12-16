@@ -7,7 +7,7 @@
   'use strict';
 
   var APP_VERSION = '1.0.0';
-  var REPO_URL = 'https://github.com/ssch-iseong/church-admin-helper';
+  var REPO_URL = 'https://github.com/iseongsan-web/church-admin-helper';
   var LS_URL = 'cah.apiUrl';
   var LS_TOKEN = 'cah.token';
   var LS_CACHE = 'cah.cache.v1';

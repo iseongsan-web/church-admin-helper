@@ -2,8 +2,8 @@
 
 인천성산교회 교회 행정 도우미 — **GitHub Pages 정적 웹앱 + 교회 Workspace(@i-seongsan.or.kr) Google Apps Script 백엔드** 구성입니다.
 
-- **화면(공개 저장소)**: https://ssch-iseong.github.io/church-admin-helper/
-- **저장소**: https://github.com/ssch-iseong/church-admin-helper
+- **화면(공개 저장소)**: https://iseongsan-web.github.io/church-admin-helper/
+- **저장소**: https://github.com/iseongsan-web/church-admin-helper
 - 화면은 공개 주소에 있지만 **데이터는 전혀 들어 있지 않습니다.** 웹앱 URL과 관리자 토큰으로 잠금을 풀어야만 교회 Google 계정 안의 스프레드시트·캘린더·드라이브에 접근합니다.
 - 시트 ID, 캘린더 ID, 드라이브 폴더 ID, API URL, 비밀번호, 교인 실명 등 민감한 값은 **저장소 어디에도 하드코딩되어 있지 않습니다.**
 
@@ -102,7 +102,7 @@
 
 ## 4. 화면 연결
 
-1. https://ssch-iseong.github.io/church-admin-helper/ 를 엽니다.
+1. https://iseongsan-web.github.io/church-admin-helper/ 를 엽니다.
 2. 잠금 화면에
    - **Apps Script 웹앱 URL**: 위에서 복사한 `…/exec`
    - **관리자 토큰**: `firstSetup()` 실행 로그의 `adminToken`
