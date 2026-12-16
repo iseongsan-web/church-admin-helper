@@ -3,75 +3,456 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#2b4d8f">
+  <meta name="theme-color" content="#071B2A">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="행정 도우미">
+  <meta name="format-detection" content="telephone=no">
   <meta name="robots" content="noindex, nofollow">
   <title>교회 행정 도우미</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232b4d8f'/%3E%3Cpath d='M32 12v40M20 26h24' stroke='%23fff' stroke-width='6' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20192%20192'%3E%3Crect%20width='192'%20height='192'%20rx='42'%20fill='%23071B2A'/%3E%3Crect%20x='34'%20y='40'%20width='124'%20height='120'%20rx='20'%20fill='%2319B9AE'/%3E%3Cpath%20d='M96%2087v50M71%20112h50'%20stroke='%230B2B45'%20stroke-width='13'%20stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <noscript>이 화면을 사용하려면 자바스크립트를 켜 주세요.</noscript>
-
-  <!-- 잠금 화면 -->
-  <section id="lock" class="lock hidden" aria-live="polite">
-    <div class="lock-card">
-      <div class="lock-logo" aria-hidden="true">
-        <svg viewBox="0 0 64 64" width="52" height="52"><rect width="64" height="64" rx="14" fill="#2b4d8f"/><path d="M32 12v40M20 26h24" stroke="#fff" stroke-width="6" stroke-linecap="round"/></svg>
-      </div>
-      <h1 class="lock-title">교회 행정 도우미</h1>
-      <p class="lock-desc" id="lockDesc">관리자 토큰을 입력하면 잠금이 풀립니다.</p>
-
-      <form id="lockForm" autocomplete="off">
-        <label class="field">
-          <span>Apps Script 웹앱 URL</span>
-          <input id="lockUrl" type="url" inputmode="url" placeholder="https://script.google.com/macros/s/…/exec" spellcheck="false" required>
+  <section id="cahLock" class="cah-lock hidden" aria-live="polite">
+    <div class="cah-lock-card">
+      <div class="cah-lock-mark" aria-hidden="true">주</div>
+      <h1>교회 행정 도우미</h1>
+      <p id="cahLockDesc">관리자 토큰을 입력하면 잠금이 풀립니다.</p>
+      <form id="cahLockForm" onsubmit="cahSubmitLock(event)" autocomplete="off">
+        <label class="field"><span>Apps Script 웹앱 주소</span>
+          <input id="cahLockUrl" type="url" inputmode="url" placeholder="https://script.google.com/macros/s/…/exec" spellcheck="false" required>
         </label>
-        <label class="field">
-          <span>관리자 토큰</span>
-          <input id="lockToken" type="password" placeholder="관리자 토큰" autocomplete="current-password" required>
+        <label class="field"><span>관리자 토큰</span>
+          <input id="cahLockToken" type="password" placeholder="관리자 토큰" autocomplete="current-password" required>
         </label>
-        <label class="check">
-          <input id="lockKeep" type="checkbox" checked>
-          <span>이 기기에 로그인 유지</span>
-        </label>
-        <div id="lockError" class="lock-error hidden" role="alert"></div>
-        <button id="lockBtn" class="btn primary block" type="submit">잠금 해제</button>
+        <div class="checkbox-row"><input id="cahLockKeep" type="checkbox" checked><label for="cahLockKeep">이 기기에 로그인 유지</label></div>
+        <div id="cahLockError" class="cah-lock-error hidden"></div>
+        <button id="cahLockButton" class="button primary" type="submit" style="width:100%">잠금 해제</button>
       </form>
-
-      <details class="lock-help">
+      <details class="cah-lock-help">
         <summary>처음 설정하는 경우</summary>
         <ol>
-          <li>저장소의 <code>README.md</code> 안내대로 교회 Workspace 계정에서 Apps Script 웹앱을 배포합니다.</li>
-          <li>배포할 때 나오는 <b>웹 앱 URL</b>(…/exec)을 위 첫 칸에 붙여넣습니다.</li>
-          <li>Apps Script에서 <code>firstSetup()</code> 실행 로그에 나온 <b>adminToken</b>을 둘째 칸에 붙여넣습니다.</li>
-          <li>연결 정보는 이 브라우저에만 저장되며, 공개 저장소에는 어떤 값도 들어가지 않습니다.</li>
+          <li>교회 Workspace 계정에서 Apps Script 웹앱을 배포합니다(README 참고).</li>
+          <li>배포할 때 나오는 <b>웹 앱 주소</b>(…/exec)를 첫 칸에 붙여넣습니다.</li>
+          <li>편집기에서 <code>firstSetup()</code>을 실행해 로그에 나온 <b>adminToken</b>을 둘째 칸에 붙여넣습니다.</li>
+          <li>연결 정보는 이 브라우저에만 저장됩니다. 공개 저장소에는 어떤 값도 들어가지 않습니다.</li>
         </ol>
       </details>
     </div>
   </section>
 
-  <!-- 본 화면 -->
-  <div id="app" class="app hidden">
-    <header class="topbar">
+  <div id="cahApp" class="app-shell hidden">
+    <aside class="sidebar">
       <div class="brand">
-        <svg viewBox="0 0 64 64" width="28" height="28" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#2b4d8f"/><path d="M32 12v40M20 26h24" stroke="#fff" stroke-width="6" stroke-linecap="round"/></svg>
-        <span>교회 행정 도우미</span>
+        <div class="brand-mark">주</div>
+        <div class="brand-copy"><strong>행정 도우미</strong><span>Church Office</span></div>
       </div>
-      <div class="topbar-right">
-        <span id="syncStatus" class="sync-status">…</span>
-        <button id="btnSync" class="btn ghost small" type="button" title="최신 데이터로 동기화">⟳ 동기화</button>
-        <button id="btnLock" class="btn ghost small" type="button" title="잠금">🔒 잠금</button>
+      <nav class="nav-list" aria-label="주요 메뉴">
+        <button class="nav-button active" data-view="dashboard"><span class="nav-glyph">홈</span><span class="nav-label">한눈에 보기</span></button>
+        <button class="nav-button" data-view="event"><span class="nav-glyph">＋</span><span class="nav-label">일정 입력</span></button>
+        <button class="nav-button" data-view="pdf"><span class="nav-glyph">자료</span><span class="nav-label">자료 가져오기</span></button>
+        <button class="nav-button" data-view="bulletin"><span class="nav-glyph">월</span><span class="nav-label">월간 캘린더</span></button>
+        <button class="nav-button" data-view="manager"><span class="nav-glyph">공유</span><span class="nav-label">캘린더 공유</span></button>
+        <button class="nav-button" data-view="settings"><span class="nav-glyph">설정</span><span class="nav-label">기본 설정</span></button>
+      </nav>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <div class="eyebrow">CHURCH SCHEDULE</div>
+          <h1 id="churchNameTop">교회 일정 관리</h1>
+        </div>
+        <div class="top-actions">
+          <button id="installAppButton" class="button secondary" type="button" onclick="openInstallGuide()" aria-label="휴대폰 홈 화면에 설치"><span aria-hidden="true">📲</span><span>홈 화면 설치</span></button>
+          <a id="calendarLink" class="button secondary calendar-link" href="#" target="_blank">Google 캘린더</a>
+          <button class="button aqua" data-go="event">일정 등록</button>
+        </div>
+      </header>
+
+      <div class="content">
+        <section id="view-dashboard" class="view active">
+          <div class="page-heading">
+            <div><h2>선택한 주 준비 현황</h2><p>기준 주일부터 2주 동안의 일정과 주보 준비 내용을 한 번에 확인합니다.</p></div>
+            <div class="heading-actions"><div class="field" style="min-width:165px"><label for="dashboardWeekDate">기준 주일</label><input id="dashboardWeekDate" type="date"></div><button class="button aqua" type="button" onclick="loadDashboardWindow(true)">2주 일정 보기</button><button class="button secondary" data-go="bulletin">월간 캘린더 열기</button></div>
+          </div>
+          <div class="metrics">
+            <div class="metric"><div class="metric-label">2주 동안 일정</div><div id="metricUpcoming" class="metric-value">0</div><div id="metricUpcomingRange" class="metric-note">기준 주일부터 14일</div></div>
+            <div class="metric"><div class="metric-label">이번 주 교회소식</div><div id="metricNotices" class="metric-value">0</div><div class="metric-note">공지 시작일 자동 계산</div></div>
+            <div class="metric"><div class="metric-label">2주 내 임사자</div><div id="metricAssignments" class="metric-value">0</div><div class="metric-note">예배·행사 담당 포함</div></div>
+            <div class="metric"><div class="metric-label">캘린더 공유</div><div id="metricShares" class="metric-value">0</div><div class="metric-note">공유 중인 담당자 계정</div></div>
+          </div>
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head"><div><h3 id="dashboardRangeTitle">다가오는 2주 일정</h3><p id="dashboardRangeText">기준 주일부터 다음 2주 일정을 모두 표시합니다.</p></div><button class="button small secondary" data-go="event">전체 관리</button></div>
+              <div class="card-body"><div id="dashboardEvents" class="event-list"></div></div>
+            </div>
+            <div class="stack">
+              <div class="card accent-card">
+                <div class="card-head"><div><h3 id="dashBulletinTitle">다음 주보 준비</h3><p>자동으로 모은 주보 작성 자료입니다.</p></div></div>
+                <div class="card-body">
+                  <div class="bulletin-preview">
+                    <div class="manager-line"><div class="avatar">공유</div><div><strong id="dashShareStatus">캘린더 공유 준비</strong><span>담당자 이메일로 일정과 임사자를 공유할 수 있습니다.</span></div></div>
+                    <div class="quick-counts"><div class="quick-count"><strong id="dashNoticeCount">0</strong><span>교회소식</span></div><div class="quick-count"><strong id="dashAssignmentCount">0</strong><span>임사자 항목</span></div></div>
+                  </div>
+                  <button class="button secondary" style="width:100%; margin-top:12px" data-go="bulletin">월간 일정·임사자 확인</button>
+                </div>
+              </div>
+              <div class="card">
+                <div class="card-head"><div><h3>공지 원칙</h3><p>입력한 일정마다 자동 적용됩니다.</p></div></div>
+                <div class="card-body">
+                  <div class="notice-box">기본적으로 행사 <strong>2주 전 주보</strong>부터 표시합니다. 더 일찍 알려야 하는 일정은 등록할 때 3주 이상으로 바꾸면 됩니다.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="card form-card" style="margin-top:18px">
+            <div class="card-head"><div><h3>이전 자료 날짜 검색</h3><p>지난 주보·예배·임사자 자료를 날짜와 이름으로 다시 찾습니다.</p></div></div>
+            <div class="report-controls">
+              <div class="field"><label for="archiveStartDate">시작일</label><input id="archiveStartDate" type="date"></div>
+              <div class="field"><label for="archiveEndDate">종료일</label><input id="archiveEndDate" type="date"></div>
+              <div class="field"><label for="archiveQuery">이름·역할·제목</label><input id="archiveQuery" placeholder="예: 김성도, 성경봉독"></div>
+              <button class="button aqua" type="button" onclick="searchArchive()">자료 찾기</button>
+            </div>
+            <div id="archiveResult" class="event-list" style="margin-top:16px"><div class="empty">날짜를 선택해 이전 자료를 찾아보세요.</div></div>
+          </div>
+        </section>
+
+        <section id="view-event" class="view">
+          <div class="page-heading">
+            <div><h2 id="eventPageTitle">새 일정 입력</h2><p>한 번 입력하면 주보 자료와 공유 캘린더에 함께 반영됩니다.</p></div>
+          </div>
+          <div class="grid-2">
+            <form id="eventForm" class="card form-card" onsubmit="submitEvent(event)">
+              <input type="hidden" id="eventId">
+              <div class="form-section">
+                <h3 class="form-section-title">기본 정보</h3>
+                <div class="form-grid">
+                  <div class="field span-8"><label class="required" for="eventTitle">일정명</label><input id="eventTitle" maxlength="160" placeholder="예: 여선교회 연합예배" required></div>
+                  <div class="field span-4"><label for="eventCategory">분류</label><select id="eventCategory"><option>예배</option><option>교회행사</option><option>준비알림</option><option>회의</option><option>교육</option><option>봉사</option><option>기타</option></select></div>
+                  <div class="field span-6"><label class="required" for="startDate">시작 날짜</label><input id="startDate" type="date" required></div>
+                  <div class="field span-6"><div class="time-option-head"><label for="startTime">시작 시간</label><div class="checkbox-row"><input id="startTimeEnabled" type="checkbox" checked onchange="toggleEventTimeFields()"><label for="startTimeEnabled">시간 넣기</label></div></div><input id="startTime" type="time" value="10:00"></div>
+                  <div class="field span-6"><label for="endDate">종료 날짜</label><input id="endDate" type="date"></div>
+                  <div class="field span-6"><div class="time-option-head"><label for="endTime">종료 시간</label><div class="checkbox-row"><input id="endTimeEnabled" type="checkbox" checked onchange="toggleEventTimeFields()"><label for="endTimeEnabled">시간 넣기</label></div></div><input id="endTime" type="time" value="11:00"></div>
+                  <div class="time-mode-help">시작 시간과 종료 시간을 각각 선택할 수 있습니다. 두 항목을 모두 해제하면 종일 일정으로 저장됩니다.</div>
+                  <div class="field span-6"><label for="eventLocation">장소</label><input id="eventLocation" maxlength="120" placeholder="예: 대예배실"></div>
+                  <div class="field span-6"><label for="eventDescription">내부 메모</label><input id="eventDescription" maxlength="1000" placeholder="준비사항이나 참고 내용"></div>
+                </div>
+              </div>
+              <div class="form-section">
+                <h3 class="form-section-title">주보 공지</h3>
+                <div class="form-grid">
+                  <div class="field span-8"><label for="bulletinText">주보에 넣을 문구</label><textarea id="bulletinText" maxlength="500" placeholder="비워두면 일정명이 사용됩니다."></textarea></div>
+                  <div class="field span-4"><label for="noticeLeadWeeks">몇 주 전부터 표시할까요?</label><select id="noticeLeadWeeks"><option value="1">1주 전</option><option value="2" selected>2주 전 (기본)</option><option value="3">3주 전</option><option value="4">4주 전</option><option value="5">5주 전</option><option value="6">6주 전</option><option value="7">7주 전</option><option value="8">8주 전</option></select><div class="help">행사일까지 매주 주보 자료에 계속 표시됩니다.</div></div>
+                  <div class="field"><div class="checkbox-row"><input id="includeBulletin" type="checkbox" checked><label for="includeBulletin">이 일정을 교회소식에 포함</label></div></div>
+                </div>
+              </div>
+              <div class="form-section">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:12px"><h3 class="form-section-title" style="margin:0">임사자·담당자</h3><button class="button small secondary" type="button" onclick="addAssignmentRow()">담당 추가</button></div>
+                <div id="assignmentList" class="assignment-list"></div>
+                <div class="help">예: 대표기도–김성도, 성경봉독–이은혜. 등록된 임사자는 해당 일정 2주 전부터 주보 준비 자료에 나타납니다.</div>
+              </div>
+              <div id="eventChangeReasonSection" class="form-section hidden">
+                <h3 class="form-section-title">변경 이유</h3>
+                <div class="field"><label for="eventChangeReason">변경 이유 메모 <span style="font-weight:500;color:var(--ink-500)">(선택)</span></label><textarea id="eventChangeReason" maxlength="500" placeholder="예: 담당 부서 요청으로 날짜를 변경함"></textarea><div class="help">비워 두어도 저장할 수 있습니다. 입력하면 수정 전·후 내용과 함께 이력에 보관됩니다.</div></div>
+              </div>
+              <div class="form-actions"><button class="button ghost" type="button" onclick="resetEventForm()">새로 작성</button><button id="eventSaveButton" class="button primary" type="submit">일정 저장</button></div>
+            </form>
+
+            <div class="card">
+              <div class="card-head"><div><h3>등록된 일정</h3><p>가까운 일정부터 표시합니다.</p></div></div>
+              <div class="card-body"><div id="allEvents" class="event-list"></div></div>
+            </div>
+          </div>
+        </section>
+
+        <section id="view-pdf" class="view">
+          <div class="page-heading"><div><h2>PDF·텍스트 자료 가져오기</h2><p>파일을 선택하거나 내용을 직접 입력하여 일정과 임사자를 찾습니다.</p></div></div>
+          <div class="card form-card">
+            <div id="dropzone" class="dropzone">
+              <div class="drop-mark">PDF<br>TXT</div>
+              <h3>PDF 또는 TXT 파일을 선택하세요</h3>
+              <p>PDF는 최대 8MB, UTF-8 텍스트 파일은 최대 2MB까지 읽습니다.</p>
+              <input id="pdfFile" class="hidden" type="file" accept="application/pdf,text/plain,.pdf,.txt" onchange="showPdfName()">
+              <button class="button primary" type="button" onclick="document.getElementById('pdfFile').click()">파일 선택</button>
+              <div id="pdfFileName" class="file-name"></div>
+            </div>
+            <div class="form-grid" style="margin-top:14px">
+              <div class="field span-4"><label for="sermonRosterMonth">설교표 적용 월</label><input id="sermonRosterMonth" type="month"><div class="help">파일명에 연월이 있으면 자동 입력됩니다. 여러 달이 함께 있는 표는 여기서 가져올 달만 선택하세요.</div></div>
+            </div>
+            <div class="notice-box" style="margin-top:14px">파일명에 <strong>설교표 또는 설교담당표</strong>가 들어간 파일만 고정 열 방식으로 읽습니다. 첫 열의 주일 날짜를 기준으로 낮예배 사회는 2부 사회, 주일저녁은 오른쪽 칸의 설교자만 가져오며 왼쪽 칸은 무시합니다. 새벽기도회는 주일~금요일 설교자, 금요기도회는 금요일 설교자로 적용합니다. 차량표는 괄호 속 날짜에 등록하고 예배 임사자와 분리해 별도로 표시합니다.</div>
+            <div style="display:flex; justify-content:flex-end; margin-top:14px"><button id="pdfParseButton" class="button aqua" type="button" onclick="parseImportFile()" disabled>파일 분석하기</button></div>
+
+            <div style="margin-top:24px; padding-top:20px; border-top:1px solid var(--line)">
+              <h3 class="form-section-title">텍스트 직접 입력</h3>
+              <div class="field">
+                <label for="directImportText">일정 또는 임사자 자료 붙여넣기</label>
+                <textarea id="directImportText" style="min-height:190px" placeholder="예시&#10;2026년 10월 4일&#10;창립81주년 기념예배&#10;오후 3시 · 대예배실&#10;&#10;또는&#10;2026년 10월 11일 | 주일 1부 인도: 홍길동 | 수요 기도: 김은혜"></textarea>
+                <div class="help">여러 일정을 한꺼번에 붙여넣을 수 있습니다. 분석 결과를 확인한 뒤 선택한 자료를 업데이트합니다.</div>
+              </div>
+              <div style="display:flex; justify-content:flex-end; margin-top:14px"><button class="button primary" type="button" onclick="parseDirectImportText()">입력한 텍스트 분석하기</button></div>
+            </div>
+            <div style="margin-top:24px; padding-top:20px; border-top:1px solid var(--line)">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap">
+                <h3 class="form-section-title" style="margin:0">일정관리 폴더 자동 처리</h3>
+                <button class="button secondary" type="button" onclick="processInboxNow()">▶ 폴더 지금 처리</button>
+              </div>
+              <div class="help" id="inboxFolderInfo">드라이브 「일정관리」 폴더에 넣어 둔 TXT·PDF·HWPX 파일을 읽어 일정으로 반영합니다.</div>
+              <div id="inboxResult" style="margin-top:10px"></div>
+              <div id="inboxLog" style="margin-top:12px"></div>
+            </div>
+          </div>
+          <div id="pdfReviewCard" class="card form-card hidden" style="margin-top:18px">
+            <div class="page-heading" style="margin-bottom:16px"><div><h2 style="font-size:1.25rem">가져올 자료 확인</h2><p>날짜·제목·분석된 임사자를 확인한 뒤 선택한 자료를 업데이트하세요.</p></div><button class="button primary" onclick="savePdfCandidates()">선택 자료 업데이트</button></div>
+            <div id="pdfCandidateList" class="review-list"></div>
+            <details style="margin-top:16px"><summary style="cursor:pointer; font-weight:780; color:var(--navy-700)">파일에서 읽은 원문 보기</summary><div id="pdfRawText" class="raw-text" style="margin-top:10px"></div></details>
+          </div>
+        </section>
+
+        <section id="view-bulletin" class="view">
+          <div class="page-heading">
+            <div><h2>월간 일정·예배 임사자</h2><p>주일·수요일·금요일 임사자를 한눈에 보고, 이름을 누르면 바로 수정할 수 있습니다.</p></div>
+            <div class="heading-actions"><button class="button aqua" type="button" onclick="openYearSearch()" title="선택한 연도의 행사와 임사자 찾기"><span aria-hidden="true">🔍</span> 찾기</button><button class="button secondary" onclick="copyBulletin()">이번 주보 내용 복사</button><button class="button primary" onclick="printBulletin()">월간 캘린더 출력</button></div>
+          </div>
+          <div class="card form-card" style="margin-bottom:18px">
+            <input id="bulletinDate" type="hidden">
+            <div class="month-toolbar">
+              <div class="month-nav">
+                <button class="button secondary" type="button" onclick="moveCalendarMonth(-1)">‹ 이전 달</button>
+                <input id="calendarMonth" type="hidden">
+                <div class="field month-year-field"><label for="calendarYear">확인할 연도</label><input id="calendarYear" type="number" min="2000" max="2099" step="1" inputmode="numeric" aria-label="확인할 연도"></div>
+                <div class="field month-number-field"><label for="calendarMonthNumber">월</label><select id="calendarMonthNumber" aria-label="확인할 월"><option value="1">1월</option><option value="2">2월</option><option value="3">3월</option><option value="4">4월</option><option value="5">5월</option><option value="6">6월</option><option value="7">7월</option><option value="8">8월</option><option value="9">9월</option><option value="10">10월</option><option value="11">11월</option><option value="12">12월</option></select></div>
+                <button class="button primary" type="button" onclick="applyCalendarMonthSelection()">선택한 달 보기</button>
+                <button class="button secondary" type="button" onclick="moveCalendarMonth(1)">다음 달 ›</button>
+                <button class="button aqua" type="button" onclick="goCurrentMonth()">이번 달</button>
+              </div>
+              <div class="calendar-legend"><span><i class="legend-dot normal"></i>등록 일정</span><span><i class="legend-dot event-edited"></i>수정한 일정</span><span><i class="legend-dot assignment-edited"></i>수정한 임사자</span><span id="monthUpdatedCount">수정 0건</span></div>
+            </div>
+          </div>
+          <div id="monthCalendar" class="month-calendar-shell"><div class="empty">월간 캘린더를 불러오고 있습니다.</div></div>
+        </section>
+
+        <section id="view-manager" class="view">
+          <div class="page-heading"><div><h2>Google 캘린더 공유</h2><p>주보 담당자 이름을 따로 등록하지 않고 필요한 계정에 일정만 공유합니다.</p></div></div>
+          <div class="manager-grid">
+            <form class="card form-card" onsubmit="submitShare(event)">
+              <h3 class="form-section-title">Google 캘린더 공유</h3>
+              <div class="form-grid">
+                <div class="field"><label class="required" for="shareEmail">Google 계정 이메일</label><input id="shareEmail" type="email" placeholder="staff@example.com" required></div>
+                <div class="field"><label for="shareRole">권한</label><select id="shareRole"><option value="reader">보기만 가능</option><option value="writer">일정 수정 가능</option></select></div>
+              </div>
+              <div class="notice-box" style="margin-top:14px">공유를 등록하면 해당 이메일로 Google 캘린더 알림이 전송됩니다.</div>
+              <div class="form-actions"><button class="button primary" type="submit">캘린더 공유</button></div>
+            </form>
+            <div class="card">
+              <div class="card-head"><div><h3>공유 중인 계정</h3><p>필요하면 공유를 바로 해제할 수 있습니다.</p></div></div>
+              <div class="card-body"><div id="shareList" class="simple-list"></div></div>
+            </div>
+          </div>
+          <div class="manager-grid annual-reminder-section">
+            <form id="annualReminderForm" class="card form-card" onsubmit="submitAnnualReminder(event)">
+              <input id="annualReminderId" type="hidden">
+              <div class="card-head" style="padding:0 0 16px"><div><h3>연간 반복 알림 설정</h3><p>행사 기준일과 몇 주·며칠 전에 알릴지 직접 정합니다.</p></div></div>
+              <div class="form-grid">
+                <div class="field span-6"><label class="required" for="annualReminderTitle">알림 내용</label><input id="annualReminderTitle" maxlength="120" placeholder="예: 현수막" required></div>
+                <div class="field span-6"><label class="required" for="annualAnchorName">기준 행사명</label><input id="annualAnchorName" maxlength="120" placeholder="예: 추수감사절" required></div>
+                <div class="field span-6"><label for="annualAnchorType">기준 날짜 계산</label><select id="annualAnchorType" onchange="toggleAnnualAnchorFields()"><option value="fixed">매년 같은 날짜</option><option value="nth_weekday">매년 몇째 주 요일</option><option value="easter_offset">부활절 기준</option><option value="korean_holiday">한국 공휴일에서 자동 찾기</option><option value="manual">직접 지정한 월·일</option></select></div>
+                <div id="annualAnchorFixedMonth" class="field span-3"><label for="annualMonth">월</label><input id="annualMonth" type="number" min="1" max="12" value="12"></div>
+                <div id="annualAnchorFixedDay" class="field span-3"><label for="annualDay">일</label><input id="annualDay" type="number" min="1" max="31" value="25"></div>
+                <div id="annualAnchorNthWeek" class="field span-3 hidden"><label for="annualWeek">주차</label><select id="annualWeek"><option value="1">첫째 주</option><option value="2">둘째 주</option><option value="3">셋째 주</option><option value="4">넷째 주</option><option value="5">마지막 주</option></select></div>
+                <div id="annualAnchorNthWeekday" class="field span-3 hidden"><label for="annualWeekday">요일</label><select id="annualWeekday"><option value="0">일요일</option><option value="1">월요일</option><option value="2">화요일</option><option value="3">수요일</option><option value="4">목요일</option><option value="5">금요일</option><option value="6">토요일</option></select></div>
+                <div id="annualAnchorEasterOffset" class="field span-6 hidden"><label for="annualEasterOffsetDays">부활절에서 이동할 날짜</label><input id="annualEasterOffsetDays" type="number" min="-365" max="365" value="-46"><div class="help">사순절 시작은 보통 부활절 46일 전이므로 -46입니다.</div></div>
+                <div id="annualAnchorManualDate" class="field span-6 hidden"><label for="annualManualAnchorDate">기준 날짜</label><input id="annualManualAnchorDate" type="date"><div class="help">연도는 기준용이며, 저장 후 매년 같은 월·일을 사용합니다.</div></div>
+                <div id="annualAnchorHolidayHelp" class="field span-12 hidden"><div class="notice-box">기준 행사명에 <strong>추석</strong>처럼 Google 대한민국 공휴일 캘린더에 표시되는 이름을 입력합니다.</div></div>
+                <div class="field span-3"><label for="annualLeadValue">얼마 전에 알림</label><input id="annualLeadValue" type="number" min="0" max="365" value="2"></div>
+                <div class="field span-3"><label for="annualLeadUnit">단위</label><select id="annualLeadUnit"><option value="weeks">주 전</option><option value="days">일 전</option></select></div>
+                <div class="field span-6"><label for="annualReminderWeekday">알림 요일 맞춤</label><select id="annualReminderWeekday"><option value="">계산된 날짜 그대로</option><option value="0">해당 주 일요일</option><option value="1">해당 주 월요일</option><option value="2">해당 주 화요일</option><option value="3">해당 주 수요일</option><option value="4">해당 주 목요일</option><option value="5">해당 주 금요일</option><option value="6">해당 주 토요일</option></select></div>
+                <div class="field span-6"><label for="annualRepeatIntervalDays">반복 알림 간격</label><input id="annualRepeatIntervalDays" type="number" min="0" max="365" value="0"><div class="help">0은 한 번만, 7은 기준일까지 매주 반복입니다.</div></div>
+                <div class="field span-6"><label for="annualReminderTime">알림 시간</label><input id="annualReminderTime" type="time" value="09:00"></div>
+                <div class="field span-12"><span class="label">사용 여부</span><div class="checkbox-row"><input id="annualReminderEnabled" type="checkbox" checked><label for="annualReminderEnabled">이 규칙을 사용하여 일정과 Google 캘린더 알림 생성</label></div></div>
+                <div class="field span-12"><label for="annualReminderNote">메모 <span style="font-weight:500;color:var(--ink-500)">(선택)</span></label><textarea id="annualReminderNote" maxlength="500" placeholder="예: 교회 기준일이 바뀌면 수정"></textarea></div>
+              </div>
+              <div class="form-actions"><button class="button ghost" type="button" onclick="resetAnnualReminderForm()">새 규칙</button><button class="button primary" type="submit">규칙 저장·반영</button></div>
+            </form>
+            <div class="card">
+              <div class="card-head"><div><h3>등록된 연간 알림</h3><p>수정하면 해당 규칙의 일정이 다시 계산됩니다.</p></div><button class="button small secondary" type="button" onclick="recalculateAnnualReminders()">전체 다시 계산</button></div>
+              <div class="card-body">
+                <div class="notice-box" style="margin-bottom:14px">준비 알림은 월간 캘린더에서 <strong>주황색</strong>으로 보이며, 공유 Google 캘린더에도 같은 시간에 알림이 등록됩니다.</div>
+                <div id="annualReminderList" class="annual-reminder-list"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="view-settings" class="view">
+          <div class="page-heading"><div><h2>기본 설정</h2><p>교회 이름, 담임목사 기본 설교자와 공지 시점을 정합니다.</p></div></div>
+          <div class="manager-grid">
+            <form class="card form-card" onsubmit="submitSettings(event)">
+              <div class="form-grid">
+                <div class="field"><label class="required" for="settingsChurchName">교회 이름</label><input id="settingsChurchName" required></div>
+                <div class="field"><label for="settingsSeniorPastorName">담임목사 이름</label><input id="settingsSeniorPastorName" maxlength="120" placeholder="예: 홍길동 목사"><div class="help">등록된 설교자가 없을 때 주일 1·2부와 수요예배 설교자로 자동 표시됩니다. 월간 캘린더에서 수정한 이름이 있으면 수정값을 우선합니다.</div></div>
+                <div class="field"><label class="required" for="settingsCalendarName">Google 캘린더 이름</label><input id="settingsCalendarName" required></div>
+                <div class="field"><label for="settingsLeadWeeks">새 일정 기본 공지 시점</label><select id="settingsLeadWeeks"><option value="1">1주 전</option><option value="2">2주 전</option><option value="3">3주 전</option><option value="4">4주 전</option></select></div>
+              </div>
+              <div class="form-actions"><button class="button primary" type="submit">설정 저장</button></div>
+            </form>
+            <div class="card">
+              <div class="card-head"><div><h3>원본 데이터</h3><p>모든 자료는 내 Google 계정에 저장됩니다.</p></div></div>
+              <div class="card-body">
+                <div class="notice-box">일정은 전용 스프레드시트에 보관되고, 같은 내용이 Google 캘린더에 연결됩니다. 별도 유료 서버는 사용하지 않습니다.</div>
+                <div style="display:grid; gap:10px; margin-top:16px">
+                  <button class="button primary" type="button" onclick="downloadAppBackup()">현재 자료 백업 저장</button>
+                  <button class="button secondary" type="button" onclick="document.getElementById('backupFile').click()">백업 불러오기</button>
+                  <input id="backupFile" class="hidden" type="file" accept="application/json,.json" onchange="restoreAppBackupFile()">
+                  <div class="help">일정·임사자·수정 이유 이력·주보 담당 순번·연간 반복 알림·기본설정을 한 파일로 저장합니다. 불러올 때 백업에 없는 현재 자료는 삭제하지 않습니다.</div>
+                  <a id="databaseLink" class="button secondary" href="#" target="_blank">데이터 스프레드시트 열기</a><a id="settingsCalendarLink" class="button secondary" href="#" target="_blank">Google 캘린더 열기</a>
+                </div>
+              </div>
+            </div>
+            <div class="card" id="connectionCard">
+              <div class="card-head"><div><h3>접속 · 보안</h3><p>화면(GitHub Pages)과 교회 Apps Script를 잇는 설정입니다.</p></div></div>
+              <div class="card-body">
+                <div class="form-grid">
+                  <div class="field span-8"><label for="connUrl">Apps Script 웹앱 주소</label><input id="connUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false"></div>
+                  <div class="field span-4"><label for="connToken">관리자 토큰</label><input id="connToken" type="password" autocomplete="current-password"></div>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px">
+                  <button class="button secondary" type="button" onclick="cahTestConnection()">연결 테스트</button>
+                  <button class="button primary" type="button" onclick="cahSaveConnection()">저장하고 다시 동기화</button>
+                  <button class="button ghost" type="button" onclick="cahLockNow()">🔒 지금 잠금</button>
+                  <button class="button ghost" type="button" onclick="cahClearCache()">캐시 비우기</button>
+                </div>
+                <div id="connTestResult" style="margin-top:10px"></div>
+                <div class="notice-box" style="margin-top:14px">
+                  <div id="connServerInfo">서버 정보를 불러오는 중입니다.</div>
+                  <div id="connInboxInfo" style="margin-top:6px"></div>
+                  <a id="connDatabaseLink" class="button secondary" href="#" target="_blank" style="margin-top:10px">데이터 스프레드시트 열기</a>
+                </div>
+                <div class="field" style="margin-top:16px">
+                  <label for="connDatabase">데이터 스프레드시트 연결</label>
+                  <div style="display:flex; gap:8px; flex-wrap:wrap"><input id="connDatabase" placeholder="https://docs.google.com/spreadsheets/d/…/edit" style="flex:1; min-width:200px"><button class="button secondary" type="button" onclick="cahAttachDatabase()">이 문서로 연결</button></div>
+                  <div class="help">이미 쓰던 v1.32 스프레드시트가 있으면 그 주소를 넣고 연결하세요. 기존 문서를 고치지 않고 이어서 읽고 씁니다.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
-    </header>
-
-    <nav id="tabbar" class="tabbar" aria-label="메뉴"></nav>
-
-    <main id="view" class="view" aria-live="polite"></main>
+    </main>
   </div>
 
-  <div id="modal" class="modal hidden" role="dialog" aria-modal="true"></div>
-  <div id="toast" class="toast hidden" role="status"></div>
+  <nav id="cahMobileNav" class="mobile-nav hidden" aria-label="모바일 메뉴">
+    <button class="nav-button active" data-view="dashboard"><span class="nav-glyph">홈</span><span class="nav-label">홈</span></button>
+    <button class="nav-button" data-view="event"><span class="nav-glyph">＋</span><span class="nav-label">일정</span></button>
+    <button class="nav-button" data-view="pdf"><span class="nav-glyph">자료</span><span class="nav-label">자료</span></button>
+    <button class="nav-button" data-view="bulletin"><span class="nav-glyph">월</span><span class="nav-label">월간</span></button>
+    <button class="nav-button" data-view="manager"><span class="nav-glyph">공유</span><span class="nav-label">공유</span></button>
+    <button class="nav-button" data-view="settings"><span class="nav-glyph">설정</span><span class="nav-label">설정</span></button>
+  </nav>
 
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="loading" class="loading"><div class="loading-card"><span class="spinner"></span><span id="loadingText">일정을 불러오는 중입니다.</span></div></div>
+  <div id="printSheet"></div>
+
+  <div id="installGuideModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="installGuideTitle">
+    <div class="modal-card install-modal-card">
+      <div class="modal-head">
+        <div><h3 id="installGuideTitle">휴대폰 홈 화면에 설치</h3><p>앱 아이콘을 눌러 바로 실행할 수 있습니다.</p></div>
+        <button class="modal-close" type="button" aria-label="닫기" onclick="closeInstallGuide()">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="install-app-mark" aria-hidden="true"><svg viewBox="0 0 64 64"><rect x="8" y="10" width="48" height="46" rx="9" fill="#19B9AE"/><path d="M8 23h48v24a9 9 0 0 1-9 9H17a9 9 0 0 1-9-9z" fill="#fff"/><path d="M32 29v19M22.5 38.5h19" stroke="#0B2B45" stroke-width="6" stroke-linecap="round"/></svg></div>
+        <h4 id="installPlatformTitle" class="install-guide-title">설치 방법</h4>
+        <p id="installPlatformNote" class="install-guide-note"></p>
+        <div id="installGuideSteps" class="install-steps"></div>
+        <div id="installGuideTip" class="install-tip"></div>
+        <div class="form-actions" style="position:static; margin:18px 0 0; padding:0; border:0">
+          <button id="nativeInstallButton" class="button aqua hidden" type="button" onclick="triggerNativeInstall()">바로 설치하기</button>
+          <button class="button primary" type="button" onclick="closeInstallGuide()">확인</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="yearSearchModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="yearSearchModalTitle">
+    <div class="modal-card calendar-search-modal-card">
+      <div class="modal-head">
+        <div><h3 id="yearSearchModalTitle">연간 일정·임사자 찾기</h3><p>선택한 연도 안에서 행사와 예배 담당자를 함께 찾습니다.</p></div>
+        <button class="modal-close" type="button" aria-label="닫기" onclick="closeYearSearch()">×</button>
+      </div>
+      <form class="modal-body" onsubmit="searchCalendarYear(event)">
+        <div class="year-search-controls">
+          <div class="field"><label for="yearSearchYear">검색 연도</label><input id="yearSearchYear" type="number" min="2000" max="2099" step="1" inputmode="numeric" required></div>
+          <div class="field"><label for="yearSearchQuery">행사명·임사자 이름·역할</label><input id="yearSearchQuery" maxlength="120" placeholder="예: 창립기념, 홍길동, 성경봉독" required></div>
+          <button class="button primary" type="submit"><span aria-hidden="true">🔍</span> 찾기</button>
+        </div>
+        <div id="yearSearchResult" style="margin-top:14px"><div class="empty">찾을 내용을 입력해 주세요.</div></div>
+      </form>
+    </div>
+  </div>
+
+  <div id="assignmentModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="assignmentModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div><h3 id="assignmentModalTitle">임사자 바로 수정</h3><p id="assignmentModalMeta"></p></div>
+        <button class="modal-close" type="button" aria-label="닫기" onclick="closeAssignmentEditor()">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="field"><label id="assignmentValueLabel" for="assignmentEditValue">담당자</label><input id="assignmentEditValue" maxlength="300" placeholder="담당자 이름 또는 주관 부서"></div>
+        <div class="field" style="margin-top:14px"><label for="assignmentChangeReason">변경 이유 메모 <span style="font-weight:500;color:var(--ink-500)">(선택)</span></label><textarea id="assignmentChangeReason" maxlength="500" placeholder="예: 개인 사정으로 담당자를 교체함"></textarea></div>
+        <div class="help">저장하면 이 칸의 색상이 바뀌고, 수정 전·후 내용과 변경 이유가 아래 이력에 계속 남습니다. 이력의 되돌리기 버튼으로 이전 담당자로 복구할 수 있습니다.</div>
+        <div class="form-actions" style="position:static; margin:18px 0 0; padding:0; border:0"><button class="button ghost" type="button" onclick="closeAssignmentEditor()">취소</button><button class="button primary" type="button" onclick="saveAssignmentEdit()">수정 내용 저장</button></div>
+        <div class="history-panel"><h4>수정 전 내용·변경 이력</h4><div id="assignmentHistory"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="copyPreviewModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="copyPreviewTitle">
+    <div class="modal-card copy-modal-card">
+      <div class="modal-head">
+        <div><h3 id="copyPreviewTitle">이번 주보 내용</h3><p>아래 내용이 클립보드에 복사되었습니다.</p></div>
+        <button class="modal-close" type="button" aria-label="닫기" onclick="closeCopyPreview()">×</button>
+      </div>
+      <div class="modal-body">
+        <div id="copyPreviewStatus" class="copy-success-line"><span class="copy-success-mark">✓</span><span>복사가 완료되었습니다.</span></div>
+        <pre id="copyPreviewText" class="copy-preview-text"></pre>
+        <div class="form-actions" style="position:static; margin:18px 0 0; padding:0; border:0"><button class="button secondary" type="button" onclick="copyPreviewAgain()">다시 복사</button><button class="button primary" type="button" onclick="closeCopyPreview()">확인</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="quickEventModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="quickEventModalTitle">
+    <div class="modal-card quick-event-modal-card">
+      <div class="modal-head">
+        <div><h3 id="quickEventModalTitle">일정 바로 추가</h3><p id="quickEventModalMeta">선택한 날짜에 일정을 저장합니다.</p></div>
+        <button class="modal-close" type="button" aria-label="닫기" onclick="closeQuickEventModal()">×</button>
+      </div>
+      <form id="quickEventForm" class="modal-body" onsubmit="submitQuickEvent(event)">
+        <div id="quickEventDateLabel" class="quick-date-badge"></div>
+        <div class="form-grid">
+          <div class="field span-8"><label class="required" for="quickEventTitle">일정명</label><input id="quickEventTitle" maxlength="160" placeholder="예: 여선교회 월례회" required></div>
+          <div class="field span-4"><label for="quickEventCategory">분류</label><select id="quickEventCategory"><option>예배</option><option selected>교회행사</option><option>준비알림</option><option>회의</option><option>교육</option><option>봉사</option><option>기타</option></select></div>
+          <div class="field span-6"><label class="required" for="quickEventStartDate">시작 날짜</label><input id="quickEventStartDate" type="date" required></div>
+          <div class="field span-6"><label class="required" for="quickEventEndDate">종료 날짜</label><input id="quickEventEndDate" type="date" required></div>
+          <div class="field span-6"><div class="time-option-head"><label for="quickEventStartTime">시작 시간</label><div class="checkbox-row"><input id="quickEventStartTimeEnabled" type="checkbox" onchange="toggleQuickEventTime()"><label for="quickEventStartTimeEnabled">시간 넣기</label></div></div><input id="quickEventStartTime" type="time" value="10:00"></div>
+          <div class="field span-6"><div class="time-option-head"><label for="quickEventEndTime">종료 시간</label><div class="checkbox-row"><input id="quickEventEndTimeEnabled" type="checkbox" onchange="toggleQuickEventTime()"><label for="quickEventEndTimeEnabled">시간 넣기</label></div></div><input id="quickEventEndTime" type="time" value="11:00"></div>
+          <div class="time-mode-help">필요한 시간만 선택하세요. 둘 다 해제하면 종일 일정으로 저장됩니다.</div>
+          <div class="field span-6"><label for="quickEventLocation">장소</label><input id="quickEventLocation" maxlength="120" placeholder="예: 대예배실"></div>
+          <div class="field span-6"><label for="quickEventNoticeLeadWeeks">주보 표시 시작</label><select id="quickEventNoticeLeadWeeks"><option value="1">1주 전</option><option value="2" selected>2주 전 (기본)</option><option value="3">3주 전</option><option value="4">4주 전</option><option value="5">5주 전</option><option value="6">6주 전</option><option value="7">7주 전</option><option value="8">8주 전</option></select></div>
+          <div class="field span-12"><label for="quickEventBulletinText">주보 문구</label><textarea id="quickEventBulletinText" maxlength="500" placeholder="비워두면 일정명이 사용됩니다."></textarea></div>
+          <div class="field span-12"><span class="label">주보 반영</span><div class="checkbox-row"><input id="quickEventIncludeBulletin" type="checkbox" checked><label for="quickEventIncludeBulletin">교회소식에 포함</label></div></div>
+          <div id="quickEventChangeReasonSection" class="field span-12 hidden"><label for="quickEventChangeReason">변경 이유 메모 <span style="font-weight:500;color:var(--ink-500)">(선택)</span></label><textarea id="quickEventChangeReason" maxlength="500" placeholder="예: 교회 행사 일정 조정으로 시간을 변경함"></textarea><div class="help">비워 두어도 저장할 수 있습니다. 입력하면 수정 전·후 내용과 함께 이력에 보관됩니다.</div></div>
+        </div>
+        <div class="help">저장하면 월간 캘린더와 공유 Google 캘린더에 바로 표시됩니다. 기존 일정을 수정해도 등록된 임사자와 내부 메모는 그대로 유지됩니다.</div>
+        <div class="form-actions" style="position:static; margin:18px 0 0; padding:0; border:0"><button id="quickEventDeleteButton" class="button danger hidden" type="button" onclick="deleteQuickEvent()">일정 삭제</button><button class="button ghost" type="button" onclick="closeQuickEventModal()">취소</button><button id="quickEventSaveButton" class="button primary" type="submit">저장하고 바로 반영</button></div>
+        <div id="quickEventHistoryPanel" class="history-panel hidden"><h4>일정 수정 이력</h4><div class="help">원하는 기록의 되돌리기 버튼을 누르면 그 기록의 수정 전 일정으로 복구되며 Google 캘린더에도 바로 반영됩니다.</div><div id="quickEventHistory"></div></div>
+      </form>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
