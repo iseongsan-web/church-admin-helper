@@ -294,6 +294,7 @@ function attachExistingDatabase(urlOrId) {
   PropertiesService.getScriptProperties().setProperty(APP.DB_PROPERTY, id);
   ensureSchema_(ss);
   ensureSetupExtras_(ss);
+  markSetupVerified_(id);
   const summary = setupSummary_();
   console.log(JSON.stringify(summary, null, 2));
   return summary;
@@ -316,6 +317,10 @@ function getBootstrapData() {
 
   return {
     appName: APP.NAME,
+    appVersion: APP.VERSION,
+    serverTime: nowIso_(),
+    timezone: APP.TIME_ZONE,
+    setupDone: true,
     settings: getPublicSettings_(),
     nextIssueSunday: formatDate_(issueSunday),
     events: events,
@@ -1526,8 +1531,8 @@ function worshipCalendarPayload_(displayDate, summary, description, sourceEvent)
       payload.start = { date: formatDate_(displayDate) };
       payload.end = { date: formatDate_(addDays_(displayDate, 1)) };
     } else {
-      const startTime = String(sourceEvent.start || '').slice(11, 16) || '09:00';
-      const endTime = String(sourceEvent.end || '').slice(11, 16) || '12:30';
+      const startTime = timeTextFromValue_(sourceEvent.start) || '09:00';
+      const endTime = timeTextFromValue_(sourceEvent.end) || '12:30';
       payload.start = { dateTime: toRfc3339_(formatDate_(displayDate) + 'T' + startTime), timeZone: APP.TIME_ZONE };
       payload.end = { dateTime: toRfc3339_(formatDate_(displayDate) + 'T' + endTime), timeZone: APP.TIME_ZONE };
     }
@@ -1784,7 +1789,10 @@ function saveAnnualReminder(input) {
     else sheet.appendRow(row);
 
     const year = new Date().getFullYear();
-    rebuildAnnualRuleEventsUnlocked_(rule.id, [year - 1, year, year + 1, year + 2]);
+    const rebuildYears = [year - 1, year, year + 1, year + 2];
+    invalidateAnnualReminderEnsureCache_(rebuildYears);
+    rebuildAnnualRuleEventsUnlocked_(rule.id, rebuildYears);
+    markAnnualReminderYearsEnsured_(rebuildYears);
     SpreadsheetApp.flush();
     return {
       ok: true,
@@ -1814,6 +1822,7 @@ function deleteAnnualReminder(ruleId) {
     }
     if (!deleted) throw new Error('삭제할 연간 알림 규칙이 없습니다.');
     deleteAnnualGeneratedEventsUnlocked_(id);
+    invalidateAnnualReminderEnsureCache_();
     SpreadsheetApp.flush();
     return {
       ok: true,
@@ -1830,9 +1839,11 @@ function syncAnnualReminders() {
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
+    const rebuildYears = currentAnnualReminderYears_();
+    invalidateAnnualReminderEnsureCache_(rebuildYears);
     deleteAnnualGeneratedEventsUnlocked_('');
-    const year = new Date().getFullYear();
-    const saved = ensureAnnualReminderEventsForYearsUnlocked_([year - 1, year, year + 1, year + 2]);
+    const saved = ensureAnnualReminderEventsForYearsUnlocked_(rebuildYears);
+    markAnnualReminderYearsEnsured_(rebuildYears);
     SpreadsheetApp.flush();
     return {
       ok: true,
@@ -1949,11 +1960,59 @@ function normalizeAnnualReminderInput_(input) {
   };
 }
 
+const ANNUAL_REMINDER_ENSURE_CACHE_TTL_SEC = 21600; // 6시간
+
+function annualReminderEnsureCacheKey_(year) {
+  return 'cah_annual_reminder_ok_v1_' + String(year);
+}
+
+function currentAnnualReminderYears_() {
+  const year = new Date().getFullYear();
+  return [year - 1, year, year + 1, year + 2];
+}
+
+/** 규칙이 바뀌면 다음 요청에서 다시 시트를 검사하도록 연도 캐시를 지웁니다. */
+function invalidateAnnualReminderEnsureCache_(years) {
+  const list = Array.isArray(years) && years.length ? years : currentAnnualReminderYears_();
+  try {
+    const keys = list.map(function (year) { return annualReminderEnsureCacheKey_(Number(year)); });
+    if (keys.length) CacheService.getScriptCache().removeAll(keys);
+  } catch (error) { /* 캐시를 못 쓰면 다음 호출이 다시 검사합니다. */ }
+}
+
+function markAnnualReminderYearsEnsured_(years) {
+  try {
+    const cache = CacheService.getScriptCache();
+    (years || []).map(Number).forEach(function (year) {
+      if (year >= 2000 && year <= 2099) cache.put(annualReminderEnsureCacheKey_(year), '1', ANNUAL_REMINDER_ENSURE_CACHE_TTL_SEC);
+    });
+  } catch (error) { /* 캐시를 못 쓰면 다음 호출이 다시 검사합니다. */ }
+}
+
+function pendingAnnualReminderYears_(validYears) {
+  try {
+    const cache = CacheService.getScriptCache();
+    return validYears.filter(function (year) { return !cache.get(annualReminderEnsureCacheKey_(year)); });
+  } catch (error) {
+    return validYears;
+  }
+}
+
 function ensureAnnualReminderEventsForYears_(years) {
+  const validYears = (years || []).map(Number).filter(function (year, index, list) {
+    return year >= 2000 && year <= 2099 && list.indexOf(year) === index;
+  });
+  if (!validYears.length) return [];
+  // 최근 6시간 안에 이미 확인한 연도는 시트를 다시 읽지 않고 건너뜁니다.
+  if (!pendingAnnualReminderYears_(validYears).length) return [];
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) return [];
   try {
-    return ensureAnnualReminderEventsForYearsUnlocked_(years);
+    const pendingYears = pendingAnnualReminderYears_(validYears);
+    if (!pendingYears.length) return [];
+    const saved = ensureAnnualReminderEventsForYearsUnlocked_(pendingYears);
+    markAnnualReminderYearsEnsured_(pendingYears);
+    return saved;
   } finally {
     lock.releaseLock();
   }
@@ -2252,9 +2311,11 @@ function restoreAppBackup(payload) {
     const annualReminderCount = restoreBackupAnnualReminders_(backupAnnualReminders);
     restoreBackupSettings_(backup.data.settings || {});
     if (annualReminderCount) {
+      const rebuildYears = currentAnnualReminderYears_();
+      invalidateAnnualReminderEnsureCache_(rebuildYears);
       deleteAnnualGeneratedEventsUnlocked_('');
-      const currentYear = new Date().getFullYear();
-      ensureAnnualReminderEventsForYearsUnlocked_([currentYear - 1, currentYear, currentYear + 1, currentYear + 2]);
+      ensureAnnualReminderEventsForYearsUnlocked_(rebuildYears);
+      markAnnualReminderYearsEnsured_(rebuildYears);
     }
     SpreadsheetApp.flush();
     invalidateMonthCalendarCacheForEvents_(changedEvents);
@@ -2811,8 +2872,10 @@ function eventDateTimeLabel_(event) {
   const dateRange = startDate + (endDate && endDate !== startDate ? ' ~ ' + endDate : '');
   const flags = eventTimeFlags_(event);
   const times = [];
-  if (flags.start) times.push('시작 ' + start.slice(11, 16));
-  if (flags.end) times.push('종료 ' + end.slice(11, 16));
+  const startTime = timeTextFromValue_(start);
+  const endTime = timeTextFromValue_(end);
+  if (flags.start && startTime) times.push('시작 ' + startTime);
+  if (flags.end && endTime) times.push('종료 ' + endTime);
   return dateRange + (times.length ? ' · ' + times.join(' · ') : ' 종일');
 }
 
@@ -2829,8 +2892,10 @@ function eventTimeFlags_(event) {
 function eventVisibleTimeLabel_(event) {
   const flags = eventTimeFlags_(event);
   const parts = [];
-  if (flags.start) parts.push('시작 ' + formatTimeFromIso_(event.start));
-  if (flags.end) parts.push('종료 ' + formatTimeFromIso_(event.end));
+  const startTime = formatTimeFromIso_(event.start);
+  const endTime = formatTimeFromIso_(event.end);
+  if (flags.start && startTime) parts.push('시작 ' + startTime);
+  if (flags.end && endTime) parts.push('종료 ' + endTime);
   return parts.join(' · ');
 }
 
@@ -4161,10 +4226,26 @@ function ensureAnnualReminderDefaultsInDb_(ss) {
 // 초기화·설정
 // -----------------------------------------------------------------------------
 
+function setupVerifiedCacheKey_(dbId) {
+  return 'cah_setup_ok_v1_' + dbId;
+}
+
+function isSetupVerified_(dbId) {
+  if (!dbId) return false;
+  try { return !!CacheService.getScriptCache().get(setupVerifiedCacheKey_(dbId)); } catch (error) { return false; }
+}
+
+/** 짧은 동안 시트 구성을 다시 검사하지 않도록 표시해 둡니다. */
+function markSetupVerified_(dbId) {
+  if (!dbId) return;
+  try { CacheService.getScriptCache().put(setupVerifiedCacheKey_(dbId), '1', 300); } catch (error) { /* ignore */ }
+}
+
 function ensureSetup_() {
   const props = PropertiesService.getScriptProperties();
   const dbId = propertyValue_(APP.DB_PROPERTY, APP.DB_PROPERTY_LEGACY);
   if (dbId) {
+    if (isSetupVerified_(dbId)) return;
     let existingDb;
     try {
       existingDb = SpreadsheetApp.openById(dbId);
@@ -4174,9 +4255,10 @@ function ensureSetup_() {
       throw new Error('저장된 스프레드시트를 열 수 없습니다. ScriptProperties의 ' + APP.DB_PROPERTY
         + ' 값과 교회 계정 권한을 확인해 주세요. (새 문서를 자동으로 만들지 않았습니다)');
     }
-    props.setProperty(APP.DB_PROPERTY, dbId);
+    if (props.getProperty(APP.DB_PROPERTY) !== dbId) props.setProperty(APP.DB_PROPERTY, dbId);
     ensureSchema_(existingDb);
     ensureSetupExtras_(existingDb);
+    markSetupVerified_(dbId);
     return;
   }
 
@@ -4211,11 +4293,13 @@ function ensureSetup_() {
       ['databaseUrl', ss.getUrl(), '원본 데이터 스프레드시트']
     ]);
     SpreadsheetApp.flush();
+    markSetupVerified_(ss.getId());
   } finally {
     lock.releaseLock();
   }
   const created = SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty(APP.DB_PROPERTY));
   ensureSetupExtras_(created);
+  markSetupVerified_(created.getId());
 }
 
 /**
@@ -4326,10 +4410,17 @@ function styleDatabase_(ss) {
   });
 }
 
+let __dbMemoId_ = '';
+let __dbMemoSs_ = null;
+
 function getDb_() {
   const id = propertyValue_(APP.DB_PROPERTY, APP.DB_PROPERTY_LEGACY);
   if (!id) throw new Error('아직 초기 설정이 끝나지 않았습니다. Apps Script 편집기에서 firstSetup()을 먼저 실행하세요.');
-  return SpreadsheetApp.openById(id);
+  if (__dbMemoId_ === id && __dbMemoSs_) return __dbMemoSs_;
+  const ss = SpreadsheetApp.openById(id);
+  __dbMemoId_ = id;
+  __dbMemoSs_ = ss;
+  return ss;
 }
 
 function getSheet_(name) {
@@ -4397,12 +4488,12 @@ function normalizeEventInput_(input) {
   const startTimeEnabled = hasStartTimeFlag ? toBoolean_(input.startTimeEnabled) : !legacyAllDay;
   const endTimeEnabled = hasEndTimeFlag ? toBoolean_(input.endTimeEnabled) : !legacyAllDay;
   const allDay = !startTimeEnabled && !endTimeEnabled;
-  const startTime = startTimeEnabled ? normalizeTime_(input.startTime || String(input.start || '').slice(11, 16)) : '';
+  const startTime = startTimeEnabled ? normalizeTime_(input.startTime || timeTextFromValue_(input.start)) : '';
   if (startTimeEnabled && !startTime) throw new Error('시작 시간을 입력하거나 시작 시간 사용을 해제해 주세요.');
   const endDate = normalizeDateCell_(input.endDate || String(input.end || '').slice(0, 10) || startDate) || startDate;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(endDate)) throw new Error('종료 날짜를 확인해 주세요.');
   if (endDate < startDate) throw new Error('종료 날짜는 시작 날짜보다 빠를 수 없습니다.');
-  const endTime = endTimeEnabled ? normalizeTime_(input.endTime || String(input.end || '').slice(11, 16)) : '';
+  const endTime = endTimeEnabled ? normalizeTime_(input.endTime || timeTextFromValue_(input.end)) : '';
   if (endTimeEnabled && !endTime) throw new Error('종료 시간을 입력하거나 종료 시간 사용을 해제해 주세요.');
 
   const storedStartTime = startTimeEnabled ? startTime : '00:00';
@@ -4505,14 +4596,28 @@ function calendarPayload_(event) {
 }
 
 function sortEvents_(a, b) {
-  return String(a.start).localeCompare(String(b.start));
+  const aDate = parseLocalDateTime_(a && a.start);
+  const bDate = parseLocalDateTime_(b && b.start);
+  if (aDate && bDate && aDate.getTime() !== bDate.getTime()) return aDate.getTime() - bDate.getTime();
+  return String((a && a.start) || '').localeCompare(String((b && b.start) || ''));
 }
 
 function parseLocalDateTime_(value) {
-  const text = String(value || '');
-  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/);
+  const text = String(value == null ? '' : value).trim();
+  // 시트 표시값은 "2026-12-21 9:00"처럼 공백과 한 자리 시로도 들어옵니다.
+  const match = text.match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
   if (!match) return null;
-  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4] || 0), Number(match[5] || 0), 0, 0);
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4] || 0), Number(match[5] || 0), Number(match[6] || 0), 0);
+}
+
+/** "2026-12-21 9:00", "2026-12-21T09:00" 모두에서 HH:MM을 꺼냅니다. */
+function timeTextFromValue_(value) {
+  const match = String(value == null ? '' : value).trim().match(/(?:^|[T\s]+)(\d{1,2}):(\d{2})/);
+  if (!match) return '';
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (hour > 23 || minute > 59) return '';
+  return pad2_(hour) + ':' + pad2_(minute);
 }
 
 function parseDateOnly_(value) {
@@ -4605,8 +4710,8 @@ function formatMonthDayWeekday_(date) {
 }
 
 function formatTimeFromIso_(value) {
-  const text = String(value || '');
-  const match = text.match(/T(\d{2}):(\d{2})/);
+  const text = String(value == null ? '' : value).trim();
+  const match = text.match(/(?:^|[T\s]+)(\d{1,2}):(\d{2})/);
   if (!match) return '';
   const hour = Number(match[1]);
   const minute = match[2];
@@ -5127,6 +5232,7 @@ function apiSetDatabase_(urlOrId) {
   PropertiesService.getScriptProperties().setProperty(APP.DB_PROPERTY, id);
   ensureSchema_(ss);
   ensureSetupExtras_(ss);
+  markSetupVerified_(id);
   return {
     spreadsheetUrl: ss.getUrl(),
     sheets: ss.getSheets().map(function (sheet) { return sheet.getName(); }),
