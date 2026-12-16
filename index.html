@@ -62,7 +62,7 @@
     <main class="main">
       <header class="topbar">
         <div>
-          <div class="eyebrow">CHURCH SCHEDULE</div>
+          <div class="eyebrow">CHURCH SCHEDULE <span id="cahSyncStatus" class="cah-sync-status hidden" role="status" aria-live="polite"></span></div>
           <h1 id="churchNameTop">교회 일정 관리</h1>
         </div>
         <div class="top-actions">
@@ -353,7 +353,7 @@
   </nav>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <div id="loading" class="loading"><div class="loading-card"><span class="spinner"></span><span id="loadingText">일정을 불러오는 중입니다.</span></div></div>
+  <div id="loading" class="loading hidden"><div class="loading-card"><span class="spinner"></span><span id="loadingText">일정을 불러오는 중입니다.</span></div></div>
   <div id="printSheet"></div>
 
   <div id="installGuideModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="installGuideTitle">

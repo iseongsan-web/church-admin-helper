@@ -6,6 +6,7 @@
 const CAH_LS_URL = 'cah.apiUrl';
 const CAH_LS_TOKEN = 'cah.token';
 const CAH_LS_CACHE = 'cah.cache.v132';
+const CAH_LS_MONTH_CACHE = 'cah_month_cache_v1';
 const CAH_SS_TOKEN = 'cah.sessionToken';
 const CAH = { url: '', token: '', keep: true };
 const CAH_LOOKS_LIKE_URL = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/(?:exec|dev)$/;
@@ -51,6 +52,55 @@ function cahWriteCache(data) {
   try {
     localStorage.setItem(CAH_LS_CACHE, JSON.stringify({ url: CAH.url, at: Date.now(), data: data }));
   } catch (error) { /* 저장 공간 부족은 무시합니다. */ }
+}
+
+/* 월간 캘린더 캐시 — 주소+월 키로 저장하고 최근 몇 달만 남깁니다. */
+function cahMonthCacheKey(month) {
+  return String(CAH.url || '') + '|' + String(month || '');
+}
+function cahReadMonthCache(month) {
+  try {
+    const raw = localStorage.getItem(CAH_LS_MONTH_CACHE);
+    if (!raw) return null;
+    const saved = JSON.parse(raw);
+    const entry = saved && saved.entries && saved.entries[cahMonthCacheKey(month)];
+    if (!entry || !entry.data || !Array.isArray(entry.data.days) || !entry.data.days.length) return null;
+    return entry.data;
+  } catch (error) { return null; }
+}
+function cahWriteMonthCache(month, data) {
+  try {
+    if (!data || !Array.isArray(data.days) || !data.days.length) return;
+    let saved = {};
+    const raw = localStorage.getItem(CAH_LS_MONTH_CACHE);
+    if (raw) { try { saved = JSON.parse(raw) || {}; } catch (error) { saved = {}; } }
+    if (!saved.entries || typeof saved.entries !== 'object') saved.entries = {};
+    const prefix = String(CAH.url || '') + '|';
+    Object.keys(saved.entries).forEach(function (key) {
+      if (key.indexOf(prefix) !== 0) delete saved.entries[key];
+    });
+    saved.entries[cahMonthCacheKey(month)] = { at: Date.now(), data: data };
+    const keys = Object.keys(saved.entries);
+    if (keys.length > 4) {
+      keys.sort(function (a, b) { return (saved.entries[a].at || 0) - (saved.entries[b].at || 0); });
+      keys.slice(0, keys.length - 4).forEach(function (key) { delete saved.entries[key]; });
+    }
+    localStorage.setItem(CAH_LS_MONTH_CACHE, JSON.stringify(saved));
+  } catch (error) { /* 저장 공간 부족은 무시합니다. */ }
+}
+function cahRemoveMonthCache(month) {
+  try {
+    const raw = localStorage.getItem(CAH_LS_MONTH_CACHE);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (saved && saved.entries) {
+      delete saved.entries[cahMonthCacheKey(month)];
+      localStorage.setItem(CAH_LS_MONTH_CACHE, JSON.stringify(saved));
+    }
+  } catch (error) { /* ignore */ }
+}
+function cahClearMonthCache() {
+  try { localStorage.removeItem(CAH_LS_MONTH_CACHE); } catch (error) { /* ignore */ }
 }
 
 function cahFetch(url, body, timeoutMs) {
@@ -153,12 +203,12 @@ async function cahSubmitLock(event) {
     CAH.token = token;
     CAH.keep = keep;
     cahPersistConfig();
-    state.serverInfo = info;
     state.data = data;
     cahWriteCache(data);
+    applyServerInfoFromBootstrap(data, info);
+    state.dashboardWindow = buildLocalDashboardWindow(value('dashboardWeekDate') || data.nextIssueSunday);
     cahShowApp();
     renderAll();
-    await loadDashboardWindow(false);
     showToast('교회 행정 도우미에 연결되었습니다.');
   } catch (error) {
     errorBox.textContent = error.message || '연결하지 못했습니다.';
@@ -205,7 +255,10 @@ function cahLockNow() {
   cahShowLock('');
 }
 function cahClearCache() {
-  try { localStorage.removeItem(CAH_LS_CACHE); } catch (error) { /* ignore */ }
+  try {
+    localStorage.removeItem(CAH_LS_CACHE);
+    localStorage.removeItem(CAH_LS_MONTH_CACHE);
+  } catch (error) { /* ignore */ }
   showToast('저장된 화면 캐시를 비웠습니다.');
 }
 async function cahAttachDatabase() {
@@ -232,8 +285,8 @@ function cahRenderConnection() {
   const inbox = (state.data && state.data.inbox) || {};
   const settings = (state.data && state.data.settings) || {};
   text('connServerInfo', info.app
-    ? ('서버 ' + info.app + ' v' + (info.version || '') + ' · ' + (info.timezone || '') + ' · ' + (info.time || ''))
-    : '서버 정보를 불러오지 못했습니다.');
+    ? ['서버 ' + info.app, info.version ? 'v' + info.version : '', info.timezone || '', info.time || ''].filter(Boolean).join(' · ')
+    : (state.syncing ? '서버 정보를 동기화하는 중입니다.' : '서버 정보를 불러오지 못했습니다.'));
   text('connInboxInfo', inbox.folderName
     ? ('일정관리 폴더: ' + inbox.folderName + (inbox.folderId ? ' (' + inbox.folderId + ')' : ''))
     : '일정관리 폴더 정보가 없습니다.');
@@ -292,7 +345,7 @@ function cahRenderInbox() {
     }).join('') + '</tbody></table>';
 }
 
-    const state = { data: null, serverInfo: null, pdfCandidates: [], bulletin: null, dashboardWindow: null, monthCalendar: null, calendarMonthKey: '', editTarget: null, quickAddDate: null, quickEditEvent: null, openCalendarPanels: {}, monthLoadRequest: 0, installPrompt: null };
+    const state = { data: null, serverInfo: null, pdfCandidates: [], bulletin: null, dashboardWindow: null, monthCalendar: null, calendarMonthKey: '', editTarget: null, quickAddDate: null, quickEditEvent: null, openCalendarPanels: {}, monthLoadRequest: 0, installPrompt: null, syncing: false };
 
     window.addEventListener('beforeinstallprompt', function (event) {
       event.preventDefault();
@@ -329,6 +382,41 @@ function cahRenderInbox() {
       });
     }
 
+    function applyServerInfoFromBootstrap(data, fallback) {
+      const info = fallback || {};
+      const source = data || {};
+      const version = source.appVersion || source.version || info.version || '';
+      const appName = source.appName || info.app || '';
+      const timezone = source.timezone || info.timezone || '';
+      const time = source.serverTime || source.time || info.time || '';
+      if (!appName && !version && !time && !timezone) { state.serverInfo = null; return; }
+      state.serverInfo = {
+        app: appName,
+        version: version,
+        appVersion: source.appVersion || version,
+        timezone: timezone,
+        time: time,
+        setupDone: source.setupDone === undefined ? info.setupDone : source.setupDone
+      };
+    }
+
+    let syncStatusTimer;
+    function setSyncStatus(message, phase, keep) {
+      const status = document.getElementById('cahSyncStatus');
+      if (!status) return;
+      clearTimeout(syncStatusTimer);
+      if (!message) {
+        status.textContent = '';
+        status.className = 'cah-sync-status hidden';
+        return;
+      }
+      status.textContent = message;
+      status.className = 'cah-sync-status' + (phase ? ' ' + phase : '');
+      if (phase === 'ok' && !keep) {
+        syncStatusTimer = setTimeout(function () { status.classList.add('hidden'); }, 4000);
+      }
+    }
+
     async function boot() {
       cahLoadConfig();
       if (!CAH.url || !CAH.token) {
@@ -337,38 +425,52 @@ function cahRenderInbox() {
       }
       cahShowApp();
       const cached = cahReadCache();
+      let paintedFromCache = false;
       if (cached) {
-        state.data = cached;
-        try { renderAll(); } catch (error) { /* 캐시가 오래된 형식이면 무시하고 새로 받습니다. */ }
+        try {
+          state.data = cached;
+          applyServerInfoFromBootstrap(cached);
+          state.dashboardWindow = buildLocalDashboardWindow(value('dashboardWeekDate') || cached.nextIssueSunday);
+          renderAll();
+          paintedFromCache = true;
+        } catch (error) {
+          /* 캐시가 오래된 형식이면 버리고 새로 받습니다. */
+          state.data = null;
+          state.dashboardWindow = null;
+          paintedFromCache = false;
+        }
       }
-      setLoading(true, '처음 사용할 자료를 준비하고 있습니다.');
+      // 캐시가 있으면 화면을 바로 쓸 수 있게 두고, 뒤에서 조용히 최신화합니다.
+      if (!paintedFromCache) setLoading(true, '처음 사용할 자료를 준비하고 있습니다.');
+      else setSyncStatus('동기화 중…', 'syncing', true);
+      state.syncing = true;
       try {
-        cahLoadServerInfo();
-        state.data = await gas('getBootstrapData');
-        cahWriteCache(state.data);
+        const fresh = await gas('getBootstrapData');
+        state.data = fresh;
+        cahWriteCache(fresh);
+        applyServerInfoFromBootstrap(fresh);
+        state.dashboardWindow = buildLocalDashboardWindow(value('dashboardWeekDate') || fresh.nextIssueSunday);
         renderAll();
-        await loadDashboardWindow(false);
+        if (paintedFromCache) setSyncStatus('최신 상태', 'ok');
       } catch (error) {
         if (error && (error.code === 'AUTH' || error.code === 'AUTH_LIMIT')) {
           cahShowLock(error.message);
           return;
         }
-        showToast(error.message, true);
+        if (paintedFromCache) setSyncStatus('저장된 화면 표시 중', 'error', true);
+        else showToast(error.message, true);
       } finally {
-        setLoading(false);
+        state.syncing = false;
+        if (!paintedFromCache) setLoading(false);
       }
-    }
-
-    async function cahLoadServerInfo() {
-      try { state.serverInfo = await cahFetch(CAH.url, { action: 'ping' }, 15000); }
-      catch (error) { state.serverInfo = null; }
     }
 
     async function refreshData(message) {
       state.data = await gas('getBootstrapData');
       cahWriteCache(state.data);
+      applyServerInfoFromBootstrap(state.data);
+      state.dashboardWindow = buildLocalDashboardWindow(value('dashboardWeekDate') || state.data.nextIssueSunday);
       renderAll();
-      await loadDashboardWindow(false);
       if (message) showToast(message);
     }
 
@@ -428,9 +530,49 @@ function cahRenderInbox() {
       renderEventList('dashboardEvents', events, true);
     }
 
+    function parseLocalDateTime(value) {
+      const text = String(value == null ? '' : value).trim();
+      const match = text.match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+      if (!match) return null;
+      const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4] || 0), Number(match[5] || 0), Number(match[6] || 0), 0);
+      return isNaN(date.getTime()) ? null : date;
+    }
+
+    /** 서버 getDashboardWindow와 같은 규칙으로 state.data.events에서 14일 창을 만듭니다. */
+    function buildLocalDashboardWindow(weekDateValue) {
+      const events = (state.data && Array.isArray(state.data.events)) ? state.data.events : [];
+      const base = parseLocalDateTime(weekDateValue) || parseLocalDateTime(state.data && state.data.nextIssueSunday) || new Date();
+      const start = new Date(base.getFullYear(), base.getMonth(), base.getDate());
+      start.setDate(start.getDate() - start.getDay());
+      const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 13, 23, 59, 59, 999);
+      const matched = events.filter(function (event) {
+        const eventStart = parseLocalDateTime(event && event.start);
+        const eventEnd = parseLocalDateTime(event && (event.end || event.start)) || eventStart;
+        return eventStart && eventEnd && eventStart <= end && eventEnd >= start;
+      }).sort(function (a, b) {
+        const aTime = parseLocalDateTime(a && a.start);
+        const bTime = parseLocalDateTime(b && b.start);
+        if (aTime && bTime && aTime.getTime() !== bTime.getTime()) return aTime.getTime() - bTime.getTime();
+        return String((a && a.start) || '').localeCompare(String((b && b.start) || ''));
+      });
+      return {
+        ok: true,
+        startDate: dateToInput(start),
+        endDate: dateToInput(end),
+        events: matched,
+        count: matched.length
+      };
+    }
+
     async function loadDashboardWindow(showLoader) {
       const weekDate = value('dashboardWeekDate') || (state.data && state.data.nextIssueSunday);
       if (!weekDate) return;
+      // 전체 일정을 이미 state.data.events로 받아 두었으므로 서버에 다시 묻지 않고 바로 거릅니다.
+      if (state.data && Array.isArray(state.data.events)) {
+        state.dashboardWindow = buildLocalDashboardWindow(weekDate);
+        renderDashboardWindow(state.dashboardWindow);
+        return;
+      }
       if (showLoader) setLoading(true, '선택한 주부터 2주 일정을 불러오고 있습니다.');
       try {
         state.dashboardWindow = await gas('getDashboardWindow', weekDate);
@@ -609,6 +751,8 @@ function cahRenderInbox() {
       setLoading(true, '일정과 Google 캘린더를 저장하고 있습니다.');
       try {
         const result = await gas('saveEvent', payload);
+        cahClearMonthCache();
+        state.monthCalendar = null;
         resetEventForm();
         await refreshData(result.message);
         showView('dashboard');
@@ -625,9 +769,9 @@ function cahRenderInbox() {
       document.getElementById('eventCategory').value = event.category;
       document.getElementById('startDate').value = event.start.slice(0, 10);
       const timeFlags = normalizedEventTimeFlags(event);
-      document.getElementById('startTime').value = timeFlags.start ? event.start.slice(11, 16) : '10:00';
+      document.getElementById('startTime').value = timeFlags.start ? (timeInputValue(event.start) || '10:00') : '10:00';
       document.getElementById('endDate').value = event.end.slice(0, 10);
-      document.getElementById('endTime').value = timeFlags.end ? event.end.slice(11, 16) : '11:00';
+      document.getElementById('endTime').value = timeFlags.end ? (timeInputValue(event.end) || '11:00') : '11:00';
       document.getElementById('startTimeEnabled').checked = timeFlags.start;
       document.getElementById('endTimeEnabled').checked = timeFlags.end;
       document.getElementById('eventLocation').value = event.location || '';
@@ -670,6 +814,8 @@ function cahRenderInbox() {
       setLoading(true, '일정을 삭제하고 있습니다.');
       try {
         const result = await gas('deleteEvent', id);
+        cahClearMonthCache();
+        state.monthCalendar = null;
         await refreshData(result.message);
         await loadBulletin(false);
       } catch (error) { showToast(error.message, true); }
@@ -1133,6 +1279,8 @@ function cahRenderInbox() {
       setLoading(true, items.length + '개 일정을 저장하고 있습니다.');
       try {
         const result = await gas('saveImportedEvents', items);
+        cahClearMonthCache();
+        state.monthCalendar = null;
         document.getElementById('pdfReviewCard').classList.add('hidden');
         state.pdfCandidates = [];
         await refreshData(result.message);
@@ -1148,22 +1296,38 @@ function cahRenderInbox() {
       state.calendarMonthKey = month;
       setCalendarPickerMonth(month);
       const emptyCalendar = buildEmptyMonthCalendar(month);
-      state.monthCalendar = emptyCalendar;
-      renderMonthCalendar(emptyCalendar);
-      if (showLoader) setLoading(true, '월간 일정과 임사자를 불러오고 있습니다.');
+      const cachedCalendar = cahReadMonthCache(month);
+      let loaderShown = false;
+      if (cachedCalendar) {
+        // 캐시가 있으면 먼저 바로 그리고, 로딩 모달 없이 뒤에서 최신화합니다.
+        state.monthCalendar = cachedCalendar;
+        renderMonthCalendar(cachedCalendar);
+      } else {
+        state.monthCalendar = emptyCalendar;
+        renderMonthCalendar(emptyCalendar);
+        if (showLoader) {
+          setLoading(true, '월간 일정과 임사자를 불러오고 있습니다.');
+          loaderShown = true;
+        }
+      }
       try {
         const loaded = await gas('getMonthlyWorshipCalendar', month);
         if (requestId !== state.monthLoadRequest) return;
         state.monthCalendar = loaded && Array.isArray(loaded.days) && loaded.days.length ? loaded : emptyCalendar;
+        if (loaded && Array.isArray(loaded.days) && loaded.days.length) cahWriteMonthCache(month, state.monthCalendar);
         renderMonthCalendar(state.monthCalendar);
         if (state.monthCalendar.syncWarning) showToast(state.monthCalendar.syncWarning, true);
       } catch (error) {
         if (requestId !== state.monthLoadRequest) return;
-        state.monthCalendar = emptyCalendar;
-        renderMonthCalendar(emptyCalendar);
-        showToast('빈 달력은 열었습니다. 기존 자료를 불러오지 못했습니다: ' + error.message, true);
+        if (!cachedCalendar) {
+          state.monthCalendar = emptyCalendar;
+          renderMonthCalendar(emptyCalendar);
+          showToast('빈 달력은 열었습니다. 기존 자료를 불러오지 못했습니다: ' + error.message, true);
+        } else {
+          showToast('저장된 달력을 표시했습니다. 최신 자료 동기화는 나중에 다시 시도합니다.', true);
+        }
       } finally {
-        if (showLoader && requestId === state.monthLoadRequest) setLoading(false);
+        if (loaderShown && requestId === state.monthLoadRequest) setLoading(false);
       }
     }
 
@@ -1515,8 +1679,8 @@ function cahRenderInbox() {
       const timeFlags = normalizedEventTimeFlags(selected);
       document.getElementById('quickEventStartTimeEnabled').checked = timeFlags.start;
       document.getElementById('quickEventEndTimeEnabled').checked = timeFlags.end;
-      document.getElementById('quickEventStartTime').value = timeFlags.start ? String(selected.start || '').slice(11, 16) : '10:00';
-      document.getElementById('quickEventEndTime').value = timeFlags.end ? String(selected.end || '').slice(11, 16) : '11:00';
+      document.getElementById('quickEventStartTime').value = timeFlags.start ? (timeInputValue(selected.start) || '10:00') : '10:00';
+      document.getElementById('quickEventEndTime').value = timeFlags.end ? (timeInputValue(selected.end) || '11:00') : '11:00';
       document.getElementById('quickEventLocation').value = selected.location || '';
       document.getElementById('quickEventNoticeLeadWeeks').value = String(selected.noticeLeadWeeks || 2);
       document.getElementById('quickEventBulletinText').value = selected.bulletinText || '';
@@ -1564,6 +1728,7 @@ function cahRenderInbox() {
           state.calendarMonthKey = viewedMonth;
           setCalendarPickerMonth(viewedMonth);
         }
+        cahRemoveMonthCache(viewedMonth);
         state.monthCalendar = null;
         await loadMonthCalendar(false, viewedMonth);
         state.bulletin = null;
@@ -1611,6 +1776,7 @@ function cahRenderInbox() {
           state.calendarMonthKey = viewedMonth;
           setCalendarPickerMonth(viewedMonth);
         }
+        cahRemoveMonthCache(viewedMonth);
         state.monthCalendar = null;
         await loadMonthCalendar(false, viewedMonth);
         state.bulletin = null;
@@ -1734,6 +1900,7 @@ function cahRenderInbox() {
       try {
         const result = await gas('revertEventHistory', historyId);
         closeQuickEventModal();
+        cahRemoveMonthCache(viewedMonth);
         state.monthCalendar = null;
         await loadMonthCalendar(false, viewedMonth);
         state.bulletin = null;
@@ -1760,8 +1927,10 @@ function cahRenderInbox() {
         closeAssignmentEditor();
         if (result.calendar && result.calendar.month === viewedMonth) {
           state.monthCalendar = result.calendar;
+          cahWriteMonthCache(viewedMonth, state.monthCalendar);
           renderMonthCalendar(state.monthCalendar);
         } else {
+          cahRemoveMonthCache(viewedMonth);
           state.monthCalendar = null;
           await loadMonthCalendar(false, viewedMonth);
         }
@@ -1799,10 +1968,12 @@ function cahRenderInbox() {
         closeAssignmentEditor();
         if (result.calendar && result.calendar.month === viewedMonth) {
           state.monthCalendar = result.calendar;
+          cahWriteMonthCache(viewedMonth, state.monthCalendar);
           renderMonthCalendar(state.monthCalendar);
         } else {
           state.calendarMonthKey = viewedMonth;
           setCalendarPickerMonth(viewedMonth);
+          cahRemoveMonthCache(viewedMonth);
           state.monthCalendar = null;
           await loadMonthCalendar(false, viewedMonth);
         }
@@ -2174,6 +2345,7 @@ function cahRenderInbox() {
       setLoading(true, '연간 알림 규칙과 일정을 저장하고 있습니다.');
       try {
         const result = await gas('saveAnnualReminder', payload);
+        cahClearMonthCache();
         state.monthCalendar = null;
         resetAnnualReminderForm();
         await refreshData(result.message);
@@ -2187,6 +2359,7 @@ function cahRenderInbox() {
       setLoading(true, '연간 알림을 삭제하고 있습니다.');
       try {
         const result = await gas('deleteAnnualReminder', id);
+        cahClearMonthCache();
         state.monthCalendar = null;
         resetAnnualReminderForm();
         await refreshData(result.message);
@@ -2199,6 +2372,7 @@ function cahRenderInbox() {
       setLoading(true, '연간 알림 일정을 다시 계산하고 있습니다.');
       try {
         const result = await gas('syncAnnualReminders');
+        cahClearMonthCache();
         state.monthCalendar = null;
         await refreshData(result.message);
       } catch (error) { showToast(error.message, true); }
@@ -2254,6 +2428,7 @@ function cahRenderInbox() {
         if (!confirm('백업 자료를 불러올까요?\n\n일정 ' + eventCount + '건 · 수정 이력 ' + historyCount + '건 · 연간 알림 ' + reminderCount + '건\n같은 ID의 자료는 백업 내용으로 갱신되며, 백업에 없는 현재 자료는 삭제되지 않습니다.')) return;
         setLoading(true, '백업 자료를 확인하고 변경된 내용만 반영하고 있습니다.');
         const result = await gas('restoreAppBackup', backup);
+        cahClearMonthCache();
         state.monthCalendar = null;
         state.bulletin = null;
         await refreshData();
@@ -2290,7 +2465,23 @@ function cahRenderInbox() {
     function weekday(date) { return ['일','월','화','수','목','금','토'][date.getDay()]; }
     function formatKoreanDate(value) { const d = localDate(value); return (d.getMonth()+1) + '월 ' + d.getDate() + '일(' + weekday(d) + ')'; }
     function formatMonthDayWeekday(value) { return formatKoreanDate(value); }
-    function formatTime(value) { const match = String(value).match(/T(\d{2}):(\d{2})/); if (!match) return ''; const h = Number(match[1]); return (h < 12 ? '오전 ' : '오후 ') + (h % 12 || 12) + ':' + match[2]; }
+    function timeMatch(value) { return String(value == null ? '' : value).trim().match(/(?:^|[T\s]+)(\d{1,2}):(\d{2})/); }
+    function formatTime(value) {
+      const match = timeMatch(value);
+      if (!match) return '';
+      const h = Number(match[1]);
+      if (h > 23) return '';
+      return (h < 12 ? '오전 ' : '오후 ') + (h % 12 || 12) + ':' + match[2];
+    }
+    /** <input type="time"> 값(HH:MM)으로 바꿉니다. "2026-12-21 9:00" 같은 시트 표시값도 처리합니다. */
+    function timeInputValue(value) {
+      const match = timeMatch(value);
+      if (!match) return '';
+      const h = Number(match[1]);
+      const m = Number(match[2]);
+      if (h > 23 || m > 59) return '';
+      return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+    }
     function normalizedEventTimeFlags(event) {
       const hasStart = event && event.startTimeEnabled !== undefined && event.startTimeEnabled !== '';
       const hasEnd = event && event.endTimeEnabled !== undefined && event.endTimeEnabled !== '';
@@ -2299,9 +2490,11 @@ function cahRenderInbox() {
     function formatEventTimeLabel(event) {
       const flags = normalizedEventTimeFlags(event);
       const parts = [];
-      if (flags.start) parts.push('시작 ' + formatTime(event.start));
-      if (flags.end) parts.push('종료 ' + formatTime(event.end));
-      return parts.filter(function (part) { return !/\s$/.test(part); }).join(' · ') || '종일';
+      const startTime = formatTime(event.start);
+      const endTime = formatTime(event.end);
+      if (flags.start && startTime) parts.push('시작 ' + startTime);
+      if (flags.end && endTime) parts.push('종료 ' + endTime);
+      return parts.join(' · ') || '종일';
     }
     function dateToInput(date) { const y = date.getFullYear(); const m = String(date.getMonth()+1).padStart(2,'0'); const d = String(date.getDate()).padStart(2,'0'); return y + '-' + m + '-' + d; }
     function addOneHour(time) { const parts = time.split(':'); return String((Number(parts[0]) + 1) % 24).padStart(2,'0') + ':' + parts[1]; }

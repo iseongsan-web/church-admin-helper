@@ -80,6 +80,10 @@
       gap: 20px; border-bottom: 1px solid rgba(220,229,234,.7);
     }
     .eyebrow { color: var(--aqua-500); font-size: .77rem; font-weight: 850; letter-spacing: .08em; }
+    .cah-sync-status { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; padding: 2px 8px; border-radius: 999px; font-size: .68rem; font-weight: 750; letter-spacing: 0; vertical-align: middle; background: #E8F7F5; color: #08756C; }
+    .cah-sync-status.syncing { background: #FFF4DF; color: #9A5E12; }
+    .cah-sync-status.syncing::before { content: ''; width: 8px; height: 8px; border: 1.5px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+    .cah-sync-status.error { background: #FDECEC; color: #B42318; }
     .topbar h1 { margin: 2px 0 0; font-size: 1.38rem; letter-spacing: -.04em; }
     .top-actions { display: flex; align-items: center; gap: 10px; }
     .content { max-width: 1240px; margin: 0 auto; padding-top: 28px; }
