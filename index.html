@@ -182,7 +182,7 @@
             <div class="form-grid" style="margin-top:14px">
               <div class="field span-4"><label for="sermonRosterMonth">설교표 적용 월</label><input id="sermonRosterMonth" type="month"><div class="help">파일명에 연월이 있으면 자동 입력됩니다. 여러 달이 함께 있는 표는 여기서 가져올 달만 선택하세요.</div></div>
             </div>
-            <div class="notice-box" style="margin-top:14px">파일명에 <strong>설교표 또는 설교담당표</strong>가 들어간 파일만 고정 열 방식으로 읽습니다. 첫 열의 주일 날짜를 기준으로 낮예배 사회는 2부 사회, 주일저녁은 오른쪽 칸의 설교자만 가져오며 왼쪽 칸은 무시합니다. 새벽기도회는 주일~금요일 설교자, 금요기도회는 금요일 설교자로 적용합니다. 차량표는 괄호 속 날짜에 등록하고 예배 임사자와 분리해 별도로 표시합니다.</div>
+            <div class="notice-box" style="margin-top:14px">파일명에 <strong>설교표 또는 설교담당표</strong>가 들어간 파일만 고정 열 방식으로 읽습니다. 주일 날짜를 기준으로 낮예배 사회는 2부 사회, 주일저녁은 왼쪽 칸을 주관(행사)·오른쪽 칸을 설교자로 가져옵니다. 새벽기도회는 주일~금요일 설교자, 금요기도회는 금요일 설교자로 적용합니다. 차량표는 괄호 속 날짜에 등록하고 예배 임사자와 분리해 별도로 표시하며, 주차가 넘어가면 다음 달 날짜로 계산합니다.</div>
             <div style="display:flex; justify-content:flex-end; margin-top:14px"><button id="pdfParseButton" class="button aqua" type="button" onclick="parseImportFile()" disabled>파일 분석하기</button></div>
 
             <div style="margin-top:24px; padding-top:20px; border-top:1px solid var(--line)">

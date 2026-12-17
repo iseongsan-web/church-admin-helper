@@ -2552,11 +2552,7 @@ function parsePdfUpload(file) {
         : '텍스트는 읽었지만 날짜가 있는 일정이나 예배 자료를 자동으로 찾지 못했습니다. 추출된 내용을 확인해 주세요.'
     };
   } finally {
-    if (convertedId) {
-      try {
-        DriveApp.getFileById(convertedId).setTrashed(true);
-      } catch (ignore) {}
-    }
+    if (convertedId) trashTemporaryDocument_(convertedId);
   }
 }
 
@@ -2708,6 +2704,7 @@ function removeMonthlySermonRosterAssignments_(items) {
     '주일저녁예배 설교',
     '새벽기도회 설교',
     '금요기도회 설교',
+    '주일저녁예배 주관',
     '수요예배 차량운행',
     '금요기도회 차량운행'
   ];
@@ -3201,13 +3198,15 @@ function extractMonthlySermonRosterCandidates_(text, filename, forcedTargetMonth
   const forcedMonthMatch = String(forcedTargetMonth || '').match(/^(20\d{2})-(0[1-9]|1[0-2])$/);
   const yearMatch = forcedMonthMatch || source.match(/(20\d{2})\s*년/) || String(filename || '').match(/(20\d{2})\s*년/);
   const year = yearMatch ? Number(yearMatch[1]) : new Date().getFullYear();
+  const yearHints = buildSermonRosterYearHints_(source, filename, forcedTargetMonth);
   const fileMonthMatch = String(filename || '').match(/(?:20\d{2})\s*년\s*(1[0-2]|0?[1-9])\s*월/);
   const targetMonth = forcedMonthMatch ? Number(forcedMonthMatch[2]) : (fileMonthMatch ? Number(fileMonthMatch[1]) : 0);
   const rowCandidates = [
-    extractSermonRosterPositionRows_(source, year),
-    extractSermonRosterTsvRows_(source, year),
-    extractSermonRosterLayoutRows_(source, year),
-    extractSermonRosterSequentialRows_(source, year)
+    extractSermonRosterPositionRows_(source, year, yearHints),
+    extractSermonRosterTsvRows_(source, year, yearHints),
+    extractSermonRosterOcrRows_(source, year, yearHints),
+    extractSermonRosterLayoutRows_(source, year, yearHints),
+    extractSermonRosterSequentialRows_(source, year, yearHints)
   ];
   let rows = chooseBestSermonRosterRows_(rowCandidates);
   if (targetMonth) rows = rows.filter(function (row) { return row.month === targetMonth; });
@@ -3218,7 +3217,9 @@ function extractMonthlySermonRosterCandidates_(text, filename, forcedTargetMonth
 
   function addAssignment(date, role, name, assignmentNote) {
     const dateKey = formatDate_(date);
-    const cleanedName = cleanRosterCell_(name);
+    let cleanedName = cleanRosterCell_(name);
+    if (role === '주일저녁예배 주관') cleanedName = cleanedName.replace(/\s+/g, '');
+    else if (/설교$/.test(role)) cleanedName = cleanedName.replace(/\s*\(\s*/g, '(').replace(/\s*\)\s*/g, ')').replace(/\s+$/, '');
     if (!dateKey || !role || !cleanedName) return;
     if (!assignmentsByDate[dateKey]) assignmentsByDate[dateKey] = [];
     assignmentsByDate[dateKey].push({
@@ -3229,13 +3230,19 @@ function extractMonthlySermonRosterCandidates_(text, filename, forcedTargetMonth
   }
 
   rows.forEach(function (row) {
-    const sunday = validatedDate_(year, row.month, row.day);
-    if (!sunday) return;
+    const rowYear = row.year || (yearHints.byMonth && yearHints.byMonth[row.month]) || year;
+    let sunday = validatedDate_(rowYear, row.month, row.day);
+    if (!sunday || sunday.getDay() !== 0) {
+      sunday = resolveRosterSundayDate_(row.month, row.day, rowYear, yearHints);
+    }
+    if (!sunday || sunday.getDay() !== 0) return;
 
     addAssignment(sunday, '2부 사회', row.dayServiceLeader);
 
-    // 이 형식에서는 주일저녁예배의 왼쪽 칸을 사용하지 않습니다.
-    // 오른쪽 칸만 설교자로 저장하여 주제·사회·기도와 섞이지 않게 합니다.
+    // 주일저녁예배 왼쪽 칸은 행사·주관(예: 선교부 헌신예배)으로, 오른쪽 칸은 설교자로 저장합니다.
+    if (row.eveningLeft && !/^헌신\s*예배$/.test(String(row.eveningLeft).trim())) {
+      addAssignment(sunday, '주일저녁예배 주관', row.eveningLeft);
+    }
     addAssignment(sunday, '주일저녁예배 설교', row.eveningPreacher);
 
     const dawn = parseDawnRosterCell_(row.dawnPreacher);
@@ -3255,8 +3262,9 @@ function extractMonthlySermonRosterCandidates_(text, filename, forcedTargetMonth
 
   });
 
-  extractVehicleAssignments_(source, year).forEach(function (item) {
-    if (targetMonth && item.date.getMonth() + 1 !== targetMonth) return;
+  extractVehicleAssignments_(source, year, yearHints).forEach(function (item) {
+    if (targetMonth && item.tableMonth && item.tableMonth !== targetMonth) return;
+    if (targetMonth && !item.tableMonth && item.date.getMonth() + 1 !== targetMonth) return;
     addAssignment(item.date, item.role, item.name);
   });
 
@@ -3303,7 +3311,7 @@ function chooseBestSermonRosterRows_(candidates) {
 }
 
 /** 브라우저 PDF 추출이 보낸 x·y 좌표로 표의 열과 행을 직접 복원합니다. */
-function extractSermonRosterPositionRows_(source, year) {
+function extractSermonRosterPositionRows_(source, year, yearHints) {
   const markerIndex = source.indexOf('[PDF 위치 구조]');
   if (markerIndex < 0) return [];
   const items = source.slice(markerIndex + '[PDF 위치 구조]'.length).split('\n').map(function (line) {
@@ -3340,7 +3348,7 @@ function extractSermonRosterPositionRows_(source, year) {
     if (!dayHeader || !eveningHeader || !dawnHeader || !fridayHeader) return;
 
     const dateEntries = pageItems.map(function (item) {
-      return { item: item, found: parseRosterSundayDate_(item.text, year) };
+      return { item: item, found: parseRosterSundayDate_(item.text, year, yearHints) };
     }).filter(function (entry) {
       return entry.found && entry.item.x < dayHeader.x;
     }).sort(function (a, b) { return b.item.y - a.item.y; });
@@ -3373,6 +3381,7 @@ function extractSermonRosterPositionRows_(source, year) {
         }));
       }
       rows.push({
+        year: entry.found.year,
         month: entry.found.month,
         day: entry.found.day,
         sundayLabel: cell(-Infinity, boundaries.dateDay),
@@ -3395,7 +3404,7 @@ function positionCellText_(items) {
 }
 
 /** Google 문서가 표를 보존했을 때 추가된 탭 구분 행을 우선 사용합니다. */
-function extractSermonRosterTsvRows_(source, year) {
+function extractSermonRosterTsvRows_(source, year, yearHints) {
   const markerIndex = source.indexOf('[PDF 표 구조]');
   if (markerIndex < 0) return [];
   const rows = [];
@@ -3403,9 +3412,10 @@ function extractSermonRosterTsvRows_(source, year) {
     if (line.indexOf('\t') < 0) return;
     const cells = line.split('\t');
     if (cells.length < 6) return;
-    const found = parseRosterSundayDate_(cells[0], year);
+    const found = parseRosterSundayDate_(cells[0], year, yearHints);
     if (!found) return;
     rows.push({
+      year: found.year,
       month: found.month,
       day: found.day,
       sundayLabel: String(cells[0] || '').replace(found.raw, ''),
@@ -3419,8 +3429,213 @@ function extractSermonRosterTsvRows_(source, year) {
   return rows;
 }
 
+/**
+ * Google Docs PDF 변환(OCR) 결과처럼 표의 열이 뒤섞여 나온 경우를 복원합니다.
+ * · [PDF 표 구조] 표에서 낮예배 사회 / 주일저녁(행사·주관, 설교자) / 새벽기도회 열을 읽고
+ * · 본문에 섞여 있는 주일 날짜와 금요기도회 열을 순서대로 맞춥니다.
+ * · 표에서 빠진 마지막 주일 행의 조각은 금요기도회 구역에 남은 글자에서 복원합니다.
+ */
+function extractSermonRosterOcrRows_(source, year, yearHints) {
+  const markerIndex = source.indexOf('[PDF 표 구조]');
+  if (markerIndex < 0) return [];
+  const plain = source.slice(0, markerIndex);
+  const tableText = source.slice(markerIndex + '[PDF 표 구조]'.length);
+  const vehicleMarker = plain.search(/차량\s*운행\s*담당자/);
+  const headerEnd = vehicleMarker >= 0 ? vehicleMarker : plain.length;
+
+  const dateMatches = [];
+  const datePattern = /(1[0-2]|0?[1-9])\s*월\s*([0-3]?\d)\s*일/g;
+  let dateMatch;
+  while ((dateMatch = datePattern.exec(plain)) !== null) {
+    const month = Number(dateMatch[1]);
+    const day = Number(dateMatch[2]);
+    if (dateMatches.length && dateMatches[dateMatches.length - 1].month === month && dateMatches[dateMatches.length - 1].day === day) continue;
+    const found = parseRosterSundayDate_(dateMatch[0], year, yearHints);
+    if (!found) continue;
+    dateMatches.push({
+      year: found.year, month: found.month, day: found.day, raw: dateMatch[0],
+      index: dateMatch.index, end: dateMatch.index + dateMatch[0].length
+    });
+  }
+  if (dateMatches.length < 2) return [];
+
+  function cleanOcrRosterCell_(value) {
+    let text = String(value || '').replace(/\s*⏎\s*/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!text) return '';
+    text = text.replace(/(?:낮\s*예\s*배\s*사\s*회|주\s*일\s*저\s*녁\s*예\s*배|새\s*벽\s*기\s*도\s*회|금\s*요\s*기\s*도\s*회)/g, ' ');
+    text = text.replace(/(?:^|\s)(?:주\s*일|주\s*중)(?=\s|$)/g, ' ');
+    text = text.replace(/(1[0-2]|0?[1-9])\s*월\s*([0-3]?\d)\s*일/g, ' ');
+    return text.replace(/\s+/g, ' ').trim();
+  }
+
+  function splitEveningPair_(first, second) {
+    const a = cleanOcrRosterCell_(first);
+    const b = cleanOcrRosterCell_(second);
+    if (a && b) {
+      if (looksLikeRosterPreacherName_(a) && !looksLikeRosterPreacherName_(b)) return { host: b, preacher: a };
+      return { host: a, preacher: b };
+    }
+    const one = a || b;
+    if (!one) return { host: '', preacher: '' };
+    return looksLikeRosterPreacherName_(one) ? { host: '', preacher: one } : { host: one, preacher: '' };
+  }
+
+  const tableRows = [];
+  const tableLines = tableText.split('\n');
+  for (let lineIndex = 0; lineIndex < tableLines.length; lineIndex++) {
+    const line = String(tableLines[lineIndex] || '');
+    if (line.indexOf('\t') < 0) continue;
+    const cells = line.split('\t').map(function (cell) { return String(cell || ''); });
+    const compactFirst = cleanOcrRosterCell_(cells[0]).replace(/\s+/g, '');
+    if (/^(?:1[0-2]|0?[1-9])월$/.test(compactFirst) && cells.length >= 2 && /^[수금]$/.test(cleanOcrRosterCell_(cells[1]))) break;
+    if (/^\d+주$/.test(compactFirst)) break;
+    if (cells.length < 3) continue;
+    let rowMonth = 0;
+    let rowDay = 0;
+    let columnCells = cells;
+    const firstDate = cleanOcrRosterCell_(cells[0]).match(/^(1[0-2]|0?[1-9])\s*월\s*([0-3]?\d)\s*일$/);
+    if (firstDate) {
+      rowMonth = Number(firstDate[1]);
+      rowDay = Number(firstDate[2]);
+      columnCells = cells.slice(1);
+    }
+    const cleaned = columnCells.map(cleanOcrRosterCell_);
+    let dayLeader = '';
+    let host = '';
+    let preacher = '';
+    let dawn = '';
+    if (cleaned.length >= 4) {
+      dayLeader = cleaned[0];
+      const evening = splitEveningPair_(cleaned[1], cleaned[2]);
+      host = evening.host;
+      preacher = evening.preacher;
+      dawn = cleaned[3];
+    } else if (cleaned.length === 3) {
+      dayLeader = cleaned[0];
+      if (looksLikeRosterPreacherName_(cleaned[2]) || !cleaned[1]) {
+        const evening = splitEveningPair_('', cleaned[1]);
+        host = evening.host;
+        preacher = evening.preacher;
+        dawn = cleaned[2] || '';
+      } else {
+        const evening = splitEveningPair_(cleaned[1], '');
+        host = evening.host;
+        preacher = evening.preacher;
+      }
+    } else {
+      continue;
+    }
+    if (!dayLeader && !host && !preacher && !dawn) continue;
+    if (!dayLeader && !looksLikeRosterPreacherName_(dawn) && !preacher) continue;
+    tableRows.push({
+      month: rowMonth, day: rowDay,
+      sundayLabel: '',
+      dayServiceLeader: dayLeader,
+      eveningLeft: host,
+      eveningPreacher: preacher,
+      dawnPreacher: dawn,
+      fridayPreacher: ''
+    });
+  }
+  if (!tableRows.length) return [];
+
+  function tokensOf_(value) {
+    return String(value || '').split(/\s+/).map(function (token) {
+      return token.replace(/^[,.;:·ㆍ|]+|[,.;:·ㆍ|]+$/g, '').trim();
+    }).filter(Boolean);
+  }
+  function segmentAfter_(index) {
+    const start = dateMatches[index].end;
+    const end = index + 1 < dateMatches.length ? dateMatches[index + 1].index : headerEnd;
+    return plain.slice(start, Math.max(start, end));
+  }
+  function looksLikeFridayValue_(token) {
+    const text = String(token || '').trim();
+    if (!text) return false;
+    if (/^(?:수|금|\d+주|\d{1,2}월)$/.test(text)) return false;
+    if (/\([^)]*\)$/.test(text) && /[가-힣A-Za-z]/.test(text)) return true;
+    return looksLikeRosterPreacherName_(text);
+  }
+  function looksLikeEventText_(token) {
+    const text = String(token || '');
+    return /(?:예배|헌신|임명|음악|주관|행사|선교|교육|찬양|부$|위원회|학교|교회)/.test(text) && !looksLikeRosterPreacherName_(text);
+  }
+
+  const dateRows = dateMatches.map(function (match) {
+    return { year: match.year, month: match.month, day: match.day };
+  });
+  const rows = tableRows.slice(0, dateRows.length).map(function (row, index) {
+    const copy = Object.assign({}, row);
+    copy.year = dateRows[index].year;
+    copy.month = dateRows[index].month;
+    copy.day = dateRows[index].day;
+    return copy;
+  });
+
+  const segments = dateMatches.map(function (match, index) { return tokensOf_(segmentAfter_(index)); });
+  // 표에 있는 행의 금요기도회 값은 각 날짜 바로 뒤의 첫 사람 이름입니다.
+  for (let index = 0; index < rows.length && index < segments.length; index++) {
+    const tokens = segments[index];
+    if (tokens.length && looksLikeFridayValue_(tokens[0])) {
+      rows[index].fridayPreacher = tokens[0];
+      segments[index] = tokens.slice(1);
+    }
+  }
+
+  // 표에서 빠진 뒤쪽 주일 행은 금요기도회 구역에 흩어진 조각(행사·주관, 설교자, 새벽, 금요)으로 복원합니다.
+  for (let index = rows.length; index < dateRows.length; index++) {
+    const ownTokens = segments[index] ? segments[index].slice() : [];
+    const previousLeftovers = index > 0 && segments[index - 1] ? segments[index - 1].slice() : [];
+    let friday = '';
+    let fridayIndex = -1;
+    for (let i = previousLeftovers.length - 1; i >= 0; i--) {
+      if (/\([^)]*\)$/.test(previousLeftovers[i]) && looksLikeFridayValue_(previousLeftovers[i])) {
+        friday = previousLeftovers[i];
+        fridayIndex = i;
+        break;
+      }
+    }
+    let leftoverCore = previousLeftovers.slice();
+    if (fridayIndex >= 0) leftoverCore.splice(fridayIndex, 1);
+    else if (previousLeftovers.length && looksLikeFridayValue_(previousLeftovers[previousLeftovers.length - 1])) {
+      friday = previousLeftovers[previousLeftovers.length - 1];
+      leftoverCore = previousLeftovers.slice(0, -1);
+    }
+    let dawn = '';
+    let preacher = '';
+    if (leftoverCore.length && looksLikeRosterPreacherName_(leftoverCore[leftoverCore.length - 1])) {
+      dawn = leftoverCore.pop();
+    }
+    if (leftoverCore.length && looksLikeRosterPreacherName_(leftoverCore[leftoverCore.length - 1])) {
+      preacher = leftoverCore.pop();
+    }
+    const hostResidual = leftoverCore.filter(looksLikeEventText_);
+    let dayLeader = '';
+    let hostOwn = '';
+    if (ownTokens.length && looksLikeRosterPreacherName_(ownTokens[0])) {
+      dayLeader = ownTokens.shift();
+    }
+    ownTokens.forEach(function (token) {
+      if (looksLikeEventText_(token) || hostOwn === '') hostOwn += token;
+    });
+    const host = (hostOwn + hostResidual.join('')).replace(/\s+/g, '');
+    rows.push({
+      year: dateRows[index].year,
+      month: dateRows[index].month,
+      day: dateRows[index].day,
+      sundayLabel: '',
+      dayServiceLeader: dayLeader,
+      eveningLeft: host,
+      eveningPreacher: preacher,
+      dawnPreacher: dawn,
+      fridayPreacher: friday
+    });
+  }
+  return rows;
+}
+
 /** 표가 일반 텍스트로 변환된 경우 열의 시작 위치를 이용해 행을 복원합니다. */
-function extractSermonRosterLayoutRows_(source, year) {
+function extractSermonRosterLayoutRows_(source, year, yearHints) {
   const lines = source.split('\n');
   let columns = null;
   let current = null;
@@ -3457,10 +3672,11 @@ function extractSermonRosterLayoutRows_(source, year) {
     }
     if (!columns || !trimmed || /^주\s*(?:일|중)$/.test(trimmed) || /주\s*일[\s\S]*주\s*중/.test(trimmed)) continue;
 
-    const found = parseRosterSundayDate_(rawLine, year);
+    const found = parseRosterSundayDate_(rawLine, year, yearHints);
     if (found) {
       finishCurrent();
       current = {
+        year: found.year,
         month: found.month,
         day: found.day,
         sundayLabel: '',
@@ -3479,7 +3695,7 @@ function extractSermonRosterLayoutRows_(source, year) {
     if (!current) continue;
 
     const nextLine = nextNonemptyLine_(lines, index + 1);
-    const nextDate = parseRosterSundayDate_(nextLine, year);
+    const nextDate = parseRosterSundayDate_(nextLine, year, yearHints);
     const parts = rosterLayoutParts_(rawLine, columns);
     if (nextDate && parts.dawn && !parts.label && !parts.day && !parts.eveningLeft && !parts.eveningPreacher && !parts.friday) {
       pendingNextDawn = appendRosterCell_(pendingNextDawn, parts.dawn);
@@ -3499,7 +3715,7 @@ function extractSermonRosterLayoutRows_(source, year) {
  * Google PDF 변환이 표를 제거하고 셀 내용을 한 줄씩 나열해도
  * 각 주일 날짜 사이의 순서를 이용해 원래 행을 복원합니다.
  */
-function extractSermonRosterSequentialRows_(source, year) {
+function extractSermonRosterSequentialRows_(source, year, yearHints) {
   const markerIndexes = ['[PDF 표 구조]', '[PDF 위치 구조]'].map(function (marker) {
     return source.indexOf(marker);
   }).filter(function (index) { return index >= 0; });
@@ -3527,10 +3743,10 @@ function extractSermonRosterSequentialRows_(source, year) {
       finishCurrent();
       return;
     }
-    const found = parseRosterSundayDate_(line, year);
+    const found = parseRosterSundayDate_(line, year, yearHints);
     if (found) {
       finishCurrent();
-      current = { month: found.month, day: found.day, lines: [] };
+      current = { year: found.year, month: found.month, day: found.day, lines: [] };
       const remainder = line.replace(found.raw, ' ').replace(/^[*|·ㆍ・•\s-]+|[*|·ㆍ・•\s-]+$/g, '').trim();
       if (remainder && !isSermonRosterHeaderLine_(remainder)) current.lines.push(remainder);
       return;
@@ -3585,6 +3801,7 @@ function buildSequentialSermonRosterRow_(chunk) {
   if (eveningPreacherIndex < 0) return null;
 
   return {
+    year: chunk.year,
     month: chunk.month,
     day: chunk.day,
     sundayLabel: sundayLabel,
@@ -3636,14 +3853,67 @@ function nextNonemptyLine_(lines, startIndex) {
   return '';
 }
 
-function parseRosterSundayDate_(value, year) {
+/**
+ * 설교담당표의 연도 단서를 모읍니다.
+ * 예: "*2026년 12월, 2027년 1월 사회 및 설교담당표*", 파일명 "설교담당표(2027년 1월).pdf"
+ * 처럼 한 파일에 연도 경계를 넘는 달이 함께 들어 있을 수 있어 달별 연도를 먼저 읽습니다.
+ */
+function buildSermonRosterYearHints_(source, filename, forcedTargetMonth) {
+  const hints = { byMonth: {}, defaultYear: 0 };
+  function addMonth(month, year) {
+    month = Number(month); year = Number(year);
+    if (month >= 1 && month <= 12 && year >= 2020 && year <= 2100 && !hints.byMonth[month]) hints.byMonth[month] = year;
+  }
+  function scan(text, allowDefault) {
+    const re = /(20\d{2})\s*년(?:\s*(1[0-2]|0?[1-9])\s*월)?/g;
+    let match;
+    const value = String(text || '');
+    while ((match = re.exec(value)) !== null) {
+      const y = Number(match[1]);
+      if (match[2]) addMonth(Number(match[2]), y);
+      else if (allowDefault && !hints.defaultYear) hints.defaultYear = y;
+    }
+  }
+  const forced = String(forcedTargetMonth || '').match(/^(20\d{2})-(0[1-9]|1[0-2])$/);
+  if (forced) addMonth(Number(forced[2]), Number(forced[1]));
+  scan(source.slice(0, 800), true);
+  scan(filename, true);
+  return hints;
+}
+
+/** 달·일과 연도 단서로 그 날이 실제 주일인 연도를 고릅니다. (연도 경계 12월→1월 처리) */
+function resolveRosterSundayDate_(month, day, baseYear, yearHints) {
+  const candidates = [];
+  function push(value) {
+    const y = Number(value);
+    if (y >= 2020 && y <= 2100 && candidates.indexOf(y) < 0) candidates.push(y);
+  }
+  if (yearHints && yearHints.byMonth && yearHints.byMonth[month]) push(yearHints.byMonth[month]);
+  push(baseYear);
+  push(Number(baseYear) + 1);
+  push(Number(baseYear) - 1);
+  for (let index = 0; index < candidates.length; index++) {
+    const date = validatedDate_(candidates[index], month, day);
+    if (date && date.getDay() === 0) return date;
+  }
+  return null;
+}
+
+function parseRosterSundayDate_(value, year, yearHints) {
   const match = String(value || '').match(/(1[0-2]|0?[1-9])\s*월\s*([0-3]?\d)\s*일/);
   if (!match) return null;
   const month = Number(match[1]);
   const day = Number(match[2]);
-  const date = validatedDate_(year, month, day);
-  if (!date || date.getDay() !== 0) return null;
-  return { year: year, month: month, day: day, raw: match[0] };
+  const date = resolveRosterSundayDate_(month, day, year, yearHints);
+  if (!date) return null;
+  return { year: date.getFullYear(), month: month, day: day, raw: match[0], date: date };
+}
+
+function looksLikeRosterPreacherName_(value) {
+  const compact = String(value || '').replace(/\s+/g, '');
+  if (!compact || compact.length > 16) return false;
+  if (/예배|헌신|찬양대|위원회|교회|학교|선교회|부$/.test(compact)) return false;
+  return /(?:목사|전도사|장로|권사|집사|성도|강사)(?:\([^)]*\))?$/.test(compact);
 }
 
 function cleanRosterCell_(value) {
@@ -3722,27 +3992,76 @@ function makeRosterSundayScheduleCandidate_(date, title, filename) {
   };
 }
 
-function extractVehicleAssignments_(source, year) {
+function extractVehicleAssignments_(source, year, yearHints) {
   const marker = source.search(/차량\s*운행\s*담당자/);
   if (marker < 0) return [];
   const positionMarker = source.indexOf('[PDF 위치 구조]');
-  const plainEnd = positionMarker >= 0 ? positionMarker : source.length;
-  const section = source.slice(marker, plainEnd);
-  const monthMatch = section.match(/(1[0-2]|0?[1-9])\s*월/);
-  if (!monthMatch) return [];
-  const month = Number(monthMatch[1]);
+  const tableMarker = source.indexOf('[PDF 표 구조]');
+  const plainEnd = positionMarker >= 0 ? positionMarker : (tableMarker >= 0 ? tableMarker : source.length);
+  const plainSection = source.slice(marker, plainEnd);
+  const tableSection = tableMarker >= 0 ? source.slice(tableMarker + '[PDF 표 구조]'.length) : '';
   const assignments = [];
-  const pattern = /([가-힣A-Za-z]{2,24}(?:목사|전도사|장로|권사|집사|성도)?)\s*\(\s*([0-3]?\d)\s*\)/g;
+  const vehicleCellPattern = /([가-힣A-Za-z]{2,24}(?:목사|전도사|장로|권사|집사|성도)?)\s*\(\s*([0-3]?\d)\s*\)/g;
 
-  function addVehicle(nameValue, dayValue, role) {
-    const name = cleanRosterCell_(nameValue);
-    const date = validatedDate_(year, month, Number(dayValue));
-    if (!date || !name || !role) return;
-    assignments.push({ date: date, role: role, name: name });
+  function vehicleMatches_(text) {
+    const out = [];
+    const pattern = new RegExp(vehicleCellPattern.source, 'g');
+    let match;
+    while ((match = pattern.exec(String(text || ''))) !== null) out.push({ name: match[1], day: Number(match[2]) });
+    return out;
   }
 
-  // PDF 좌표가 있으면 실제 요일을 다시 계산하지 않고 표의 '수'/'금' 열 위치로 구분합니다.
-  // 월력과 표의 날짜가 다른 경우에도 PDF에 적힌 날짜와 열 의미를 그대로 유지합니다.
+  function useYearForMonth_(month) {
+    if (yearHints && yearHints.byMonth && yearHints.byMonth[month]) return yearHints.byMonth[month];
+    if (yearHints && yearHints.byMonth) {
+      const keys = Object.keys(yearHints.byMonth).map(Number);
+      if (keys.length === 1) {
+        let y = yearHints.byMonth[keys[0]];
+        let m = keys[0];
+        let guard = 0;
+        while (m !== month && guard < 24) { m++; if (m > 12) { m = 1; y++; } guard++; }
+        return y;
+      }
+    }
+    return year;
+  }
+
+  /** 한 달 차량표의 이름·날짜를 일자 순서로 읽어 월 경계(예: 1월 5주 → 2월 3·5일)까지 계산합니다. */
+  function finalizeVehicleEntries_(tableMonth, entries) {
+    const month = Number(tableMonth);
+    if (!(month >= 1 && month <= 12)) return;
+    const startYear = useYearForMonth_(month);
+    const state = {};
+    state['수요예배 차량운행'] = { year: startYear, month: month, prevDay: 0, weekday: 3 };
+    state['금요기도회 차량운행'] = { year: startYear, month: month, prevDay: 0, weekday: 5 };
+    entries.forEach(function (entry) {
+      if (!entry || !entry.name || !entry.day) return;
+      const st = state[entry.role];
+      if (!st) return;
+      const day = Number(entry.day);
+      if (!(day >= 1 && day <= 31)) return;
+      if (st.prevDay && day <= st.prevDay) {
+        st.month++;
+        if (st.month > 12) { st.month = 1; st.year++; }
+      }
+      st.prevDay = day;
+      const years = [st.year, st.year + 1, st.year - 1];
+      let date = null;
+      for (let i = 0; i < years.length; i++) {
+        const candidate = validatedDate_(years[i], st.month, day);
+        if (candidate && candidate.getDay() === st.weekday) { date = candidate; break; }
+      }
+      if (!date) date = validatedDate_(st.year, st.month, day);
+      if (!date) return;
+      st.year = date.getFullYear();
+      st.month = date.getMonth() + 1;
+      const name = cleanRosterCell_(entry.name);
+      if (!name) return;
+      assignments.push({ date: date, role: entry.role, name: name, tableMonth: month });
+    });
+  }
+
+  // 1) PDF 좌표가 있으면 실제 요일을 다시 계산하지 않고 표의 '수'/'금' 열 위치로 구분합니다.
   if (positionMarker >= 0) {
     const items = source.slice(positionMarker + '[PDF 위치 구조]'.length).split('\n').map(function (line) {
       const parts = line.split('\t');
@@ -3758,38 +4077,92 @@ function extractVehicleAssignments_(source, year) {
       const pageItems = items.filter(function (item) { return item.page === vehicleTitle.page; });
       const wednesdayHeader = pageItems.find(function (item) { return item.text.replace(/\s+/g, '') === '수'; });
       const fridayHeader = pageItems.find(function (item) { return item.text.replace(/\s+/g, '') === '금'; });
-      if (wednesdayHeader && fridayHeader) {
+      const monthMatch = plainSection.match(/(1[0-2]|0?[1-9])\s*월/);
+      if (wednesdayHeader && fridayHeader && monthMatch) {
         const boundary = (wednesdayHeader.x + fridayHeader.x) / 2;
-        pageItems.forEach(function (item) {
-          if (item.y >= vehicleTitle.y) return;
-          const found = item.text.match(/^\s*([가-힣A-Za-z]{2,24}(?:목사|전도사|장로|권사|집사|성도)?)\s*\(\s*([0-3]?\d)\s*\)\s*$/);
-          if (!found) return;
-          addVehicle(found[1], found[2], item.x < boundary ? '수요예배 차량운행' : '금요기도회 차량운행');
+        const entries = [];
+        pageItems.filter(function (item) {
+          return item.y < vehicleTitle.y && /^\s*[가-힣A-Za-z]{2,24}(?:목사|전도사|장로|권사|집사|성도)?\s*\(\s*[0-3]?\d\s*\)\s*$/.test(item.text);
+        }).sort(function (a, b) { return (Math.abs(b.y - a.y) > 2 ? b.y - a.y : a.x - b.x); }).forEach(function (item) {
+          const found = vehicleMatches_(item.text);
+          if (!found.length) return;
+          entries.push({ name: found[0].name, day: found[0].day, role: item.x < boundary ? '수요예배 차량운행' : '금요기도회 차량운행' });
         });
+        finalizeVehicleEntries_(monthMatch[1], entries);
         if (assignments.length) return assignments;
       }
     }
   }
 
-  // 일반 텍스트로만 읽힌 경우에는 각 행의 첫 번째 이름을 '수', 두 번째를 '금' 열로 해석합니다.
-  const looseMatches = [];
-  section.split('\n').forEach(function (line) {
-    const rowMatches = [];
-    pattern.lastIndex = 0;
-    let match;
-    while ((match = pattern.exec(line)) !== null) rowMatches.push(match);
+  // 2) Google 문서 변환의 [PDF 표 구조]에 차량표가 있으면 주차 행 그대로 읽습니다.
+  if (tableSection) {
+    const tables = [];
+    let current = null;
+    tableSection.split('\n').forEach(function (line) {
+      if (line.indexOf('\t') < 0) return;
+      const cells = line.split('\t').map(function (cell) { return String(cell || '').trim(); });
+      const first = String(cells[0] || '').replace(/\s+/g, '');
+      const monthHeader = first.match(/^(1[0-2]|0?[1-9])월$/);
+      if (monthHeader && cells.some(function (cell) { return cell.replace(/\s+/g, '') === '수'; }) && cells.some(function (cell) { return cell.replace(/\s+/g, '') === '금'; })) {
+        current = { month: Number(monthHeader[1]), rows: [] };
+        tables.push(current);
+        return;
+      }
+      if (/^\d+주$/.test(first)) {
+        if (!current) return;
+        const wed = vehicleMatches_(cells[1] || '');
+        const fri = vehicleMatches_(cells[2] || '');
+        current.rows.push({ wed: wed[0] || null, fri: fri[0] || null });
+      }
+    });
+    tables.forEach(function (table) {
+      if (!table.rows.length) return;
+      const entries = [];
+      table.rows.forEach(function (row) {
+        if (row.wed) entries.push({ name: row.wed.name, day: row.wed.day, role: '수요예배 차량운행' });
+        if (row.fri) entries.push({ name: row.fri.name, day: row.fri.day, role: '금요기도회 차량운행' });
+      });
+      finalizeVehicleEntries_(table.month, entries);
+    });
+    if (assignments.length) return assignments;
+  }
+
+  // 3) 일반 텍스트로만 읽힌 경우에는 각 행의 첫 번째 이름을 '수', 두 번째를 '금' 열로 해석합니다.
+  const sectionLines = plainSection.split('\n');
+  const firstMonthMatch = plainSection.match(/(1[0-2]|0?[1-9])\s*월/);
+  let currentMonth = firstMonthMatch ? Number(firstMonthMatch[1]) : 0;
+  if (!currentMonth) return [];
+  const directEntries = [];
+  const looseEntries = [];
+  sectionLines.forEach(function (line) {
+    const standaloneMonth = String(line || '').trim().match(/^(?:[-*]\s*)?(1[0-2]|0?[1-9])\s*월(?:\s*수\s*금)?\s*$/);
+    if (standaloneMonth) {
+      currentMonth = Number(standaloneMonth[1]);
+      return;
+    }
+    const rowMatches = vehicleMatches_(line);
     if (rowMatches.length >= 2) {
-      addVehicle(rowMatches[0][1], rowMatches[0][2], '수요예배 차량운행');
-      addVehicle(rowMatches[1][1], rowMatches[1][2], '금요기도회 차량운행');
+      directEntries.push({ month: currentMonth, name: rowMatches[0].name, day: rowMatches[0].day, role: '수요예배 차량운행' });
+      directEntries.push({ month: currentMonth, name: rowMatches[1].name, day: rowMatches[1].day, role: '금요기도회 차량운행' });
     } else if (rowMatches.length === 1) {
-      looseMatches.push(rowMatches[0]);
+      looseEntries.push({ month: currentMonth, name: rowMatches[0].name, day: rowMatches[0].day });
     }
   });
-  if (!assignments.length) {
-    looseMatches.forEach(function (match, index) {
-      addVehicle(match[1], match[2], index % 2 === 0 ? '수요예배 차량운행' : '금요기도회 차량운행');
-    });
+  const byTableMonth = {};
+  function pushEntry_(month, role, item) {
+    if (!byTableMonth[month]) byTableMonth[month] = [];
+    byTableMonth[month].push({ name: item.name, day: item.day, role: role });
   }
+  directEntries.forEach(function (item) { pushEntry_(item.month, item.role, item); });
+  const looseCounts = {};
+  looseEntries.forEach(function (item) {
+    const index = looseCounts[item.month] || 0;
+    looseCounts[item.month] = index + 1;
+    pushEntry_(item.month, index % 2 === 0 ? '수요예배 차량운행' : '금요기도회 차량운행', item);
+  });
+  Object.keys(byTableMonth).forEach(function (monthKey) {
+    finalizeVehicleEntries_(Number(monthKey), byTableMonth[monthKey]);
+  });
   return assignments;
 }
 
@@ -4983,43 +5356,153 @@ function inboxSummary_() {
   };
 }
 
+const INBOX_RETRY_LIMIT = 3;
+const INBOX_RETRY_BASE_MINUTES = 360;
+const INBOX_RETRY_MAX_MINUTES = 1440;
+
+/** 처리이력의 처리일시 글자를 밀리초로 읽습니다. (시트가 날짜로 바꾼 값도 포함) */
+function inboxLogTimestamp_(value) {
+  if (value instanceof Date) return value.getTime();
+  const match = String(value || '').match(/(20\d{2})[-./](\d{1,2})[-./](\d{1,2})[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (match) return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4]), Number(match[5]), Number(match[6] || 0)).getTime();
+  const parsed = new Date(value);
+  return isNaN(parsed.getTime()) ? 0 : parsed.getTime();
+}
+
+/** 같은 파일(파일ID)의 처리이력을 최신부터 읽어 연속 실패 횟수와 마지막 실패 시각을 셉니다. */
+function inboxRetryState_(fileName, fileId) {
+  let consecutiveFailures = 0;
+  let lastFailureAt = 0;
+  try {
+    const rows = getSheet_(APP.SHEETS.INBOX_LOG).getDataRange().getDisplayValues();
+    for (let i = rows.length - 1; i >= 1; i--) {
+      const row = rows[i];
+      if (!row || !row[0]) continue;
+      const sameFile = fileId ? String(row[2] || '') === String(fileId) : String(row[1] || '') === String(fileName || '');
+      if (!sameFile) continue;
+      const result = String(row[3] || '').trim();
+      if (result === '성공') break;
+      if (result === '실패') {
+        consecutiveFailures++;
+        if (!lastFailureAt) lastFailureAt = inboxLogTimestamp_(row[0]);
+      }
+    }
+  } catch (error) { /* 처리이력을 못 읽으면 기존처럼 한 번 시도합니다. */ }
+  return { consecutiveFailures: consecutiveFailures, lastFailureAt: lastFailureAt };
+}
+
+/**
+ * 자동 실행용 재시도 제한: 연속 3회 실패하면 6시간→12시간→24시간 간격으로만 다시 시도합니다.
+ * 새 파일은 이력이 없어 바로 처리되고, 화면의 수동 「지금 처리」는 force로 항상 재시도합니다.
+ */
+function inboxRetryDecision_(fileName, fileId, now) {
+  const state = inboxRetryState_(fileName, fileId);
+  if (state.consecutiveFailures < INBOX_RETRY_LIMIT) {
+    return { allow: true, consecutiveFailures: state.consecutiveFailures };
+  }
+  const extra = Math.min(Math.max(0, state.consecutiveFailures - INBOX_RETRY_LIMIT), 2);
+  const cooldownMinutes = Math.min(INBOX_RETRY_MAX_MINUTES, INBOX_RETRY_BASE_MINUTES * Math.pow(2, extra));
+  const nowMs = (now || new Date()).getTime();
+  const nextAllowedAt = state.lastFailureAt + cooldownMinutes * 60 * 1000;
+  if (state.lastFailureAt && nowMs < nextAllowedAt) {
+    const nextTime = Utilities.formatDate(new Date(nextAllowedAt), APP.TIME_ZONE, 'MM-dd HH:mm');
+    return {
+      allow: false,
+      consecutiveFailures: state.consecutiveFailures,
+      nextAllowedAt: nextAllowedAt,
+      message: '같은 파일이 연속 ' + state.consecutiveFailures + '회 실패해 자동 재시도를 잠시 멈췄습니다(다음 자동 시도 ' + nextTime + ', 지금은 건너뜀). 새 파일을 넣거나 「지금 처리」로 다시 시도할 수 있습니다.'
+    };
+  }
+  return { allow: true, consecutiveFailures: state.consecutiveFailures };
+}
+
+/** 임시 PDF 변환 문서를 휴지통으로 보내고, 실패하면 한 번 더 시도합니다. */
+function trashTemporaryDocument_(id) {
+  if (!id) return true;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      DriveApp.getFileById(id).setTrashed(true);
+      return true;
+    } catch (error) {
+      console.warn('임시 문서 정리 실패: ' + ((error && error.message) || error));
+    }
+  }
+  return false;
+}
+
+/**
+ * 변환 도중 실행이 끊겨 남은 임시 Google 문서(일정관리_·일정추출_ 접두어)를 찾아 정리합니다.
+ * 한 시간에 한 번만 돌고, 방금 만든 문서(30분 이내)는 건드리지 않습니다.
+ */
+function cleanupStaleInboxTempDocuments_() {
+  try {
+    const cache = CacheService.getScriptCache();
+    if (cache.get('cah_temp_cleanup_v1')) return 0;
+    cache.put('cah_temp_cleanup_v1', '1', 3600);
+  } catch (error) { /* 캐시를 못 쓰면 계속 진행 */ }
+  let trashed = 0;
+  const now = new Date().getTime();
+  ['일정관리_', '일정추출_'].forEach(function (prefix) {
+    try {
+      if (typeof DriveApp.searchFiles !== 'function') return;
+      const files = DriveApp.searchFiles("trashed = false and title contains '" + prefix + "'");
+      while (files.hasNext()) {
+        const file = files.next();
+        let updatedAt = now;
+        try { updatedAt = file.getLastUpdated().getTime(); } catch (error) { updatedAt = now; }
+        if (updatedAt && now - updatedAt < 30 * 60 * 1000) continue;
+        try { file.setTrashed(true); trashed++; } catch (error) { /* ignore */ }
+      }
+    } catch (error) {
+      console.warn('임시 문서 일괄 정리 생략: ' + ((error && error.message) || error));
+    }
+  });
+  return trashed;
+}
+
 /**
  * 일정관리 폴더의 모든 파일을 차례로 처리합니다.
  *  · 일정으로 반영된 파일만 휴지통으로 보냅니다.
  *  · 해석에 실패한 파일은 그대로 보존하고 처리이력 시트에 이유를 남깁니다.
+ *  · 같은 파일이 연속 실패하면 자동 실행은 백오프로 건너뛰어 OCR 한도를 태우지 않습니다.
  */
-function processScheduleInboxFolder() {
+function processScheduleInboxFolder(options) {
+  const force = !!(options && options.force === true);
   ensureSetup_();
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) {
     console.log('processScheduleInboxFolder: 다른 처리 작업이 실행 중이라 건너뜁니다.');
-    return { ok: false, busy: true, total: 0, processed: 0, failed: 0, trashed: 0, items: [] };
+    return { ok: false, busy: true, total: 0, processed: 0, failed: 0, skipped: 0, trashed: 0, items: [] };
   }
   try {
     const folder = getInboxFolder_();
     if (!folder) throw new Error('일정관리 폴더를 찾을 수 없습니다. 설정에서 폴더 ID를 확인하세요.');
-    const output = { ok: true, time: nowIso_(), total: 0, processed: 0, failed: 0, trashed: 0, items: [] };
+    const output = { ok: true, time: nowIso_(), total: 0, processed: 0, failed: 0, skipped: 0, trashed: 0, items: [] };
+    try { cleanupStaleInboxTempDocuments_(); } catch (error) { /* 정리 실패는 본 처리에 영향 없음 */ }
     const files = folder.getFiles();
     while (files.hasNext() && output.total < APP.MAX_INBOX_FILES) {
       const file = files.next();
       output.total++;
       let item;
-      try { item = processOneInboxFile_(file); }
+      try { item = processOneInboxFile_(file, { force: force }); }
       catch (error) { item = { ok: false, file: file.getName(), fileId: file.getId(), error: String((error && error.message) || error) }; }
       if (item.ok) output.processed++;
+      else if (item.skipped) output.skipped++;
       else output.failed++;
       if (item.trashed) output.trashed++;
       output.items.push(item);
     }
-    console.log('일정관리 폴더 처리: ' + JSON.stringify({ total: output.total, processed: output.processed, failed: output.failed, trashed: output.trashed }));
+    console.log('일정관리 폴더 처리: ' + JSON.stringify({ total: output.total, processed: output.processed, failed: output.failed, skipped: output.skipped, trashed: output.trashed }));
     return output;
   } finally {
     lock.releaseLock();
   }
 }
 
-function apiProcessInbox_() {
-  return processScheduleInboxFolder();
+function apiProcessInbox_(options) {
+  // 화면의 「지금 처리」는 사용자가 직접 요청한 수동 재시도이므로 실패 대기(백오프)를 건너뜁니다.
+  const force = !options || options.force !== false;
+  return processScheduleInboxFolder({ force: force });
 }
 
 function apiUploadInboxFile_(request) {
@@ -5040,7 +5523,7 @@ function apiUploadInboxFile_(request) {
   const blob = Utilities.newBlob(bytes, mimeForInboxName_(fileName), fileName);
   const file = folder.createFile(blob);
   let item;
-  try { item = processOneInboxFile_(file); }
+  try { item = processOneInboxFile_(file, { force: true }); }
   catch (error) { item = { ok: false, file: fileName, fileId: file.getId(), error: String((error && error.message) || error) }; }
   return { upload: { fileName: fileName, fileId: file.getId() }, item: item, summary: inboxSummary_() };
 }
@@ -5060,11 +5543,17 @@ function mimeForInboxName_(name) {
   return 'application/octet-stream';
 }
 
-function processOneInboxFile_(file) {
+function processOneInboxFile_(file, options) {
   const name = file.getName();
   const id = file.getId();
   const mime = file.getMimeType();
   const now = nowIso_();
+  if (!(options && options.force)) {
+    const decision = inboxRetryDecision_(name, id, new Date());
+    if (!decision.allow) {
+      return { ok: false, skipped: true, file: name, fileId: id, error: decision.message };
+    }
+  }
   try {
     const text = extractInboxText_(file, mime);
     if (!text || !String(text).trim()) throw new Error('파일에서 글자를 추출하지 못했습니다.');
@@ -5126,7 +5615,7 @@ function extractInboxText_(file, mime) {
     try {
       return extractDocumentImportText_(DocumentApp.openById(convertedId).getBody());
     } finally {
-      try { DriveApp.getFileById(convertedId).setTrashed(true); } catch (error) { /* ignore */ }
+      trashTemporaryDocument_(convertedId);
     }
   }
   throw new Error('지원하지 않는 파일 형식입니다 (' + mime + '). TXT·CSV·JSON·MD·PDF·HWPX·Google 문서/시트만 처리합니다.');
