@@ -21,25 +21,25 @@
       <h1>교회 행정 도우미</h1>
       <p id="cahLockDesc">관리자 토큰을 입력하면 잠금이 풀립니다.</p>
       <form id="cahLockForm" onsubmit="cahSubmitLock(event)" autocomplete="off">
-        <label class="field"><span>Apps Script 웹앱 주소</span>
-          <input id="cahLockUrl" type="url" inputmode="url" placeholder="https://script.google.com/macros/s/…/exec" spellcheck="false" required>
-        </label>
         <label class="field"><span>관리자 토큰</span>
           <input id="cahLockToken" type="password" placeholder="관리자 토큰" autocomplete="current-password" required>
         </label>
         <div class="checkbox-row"><input id="cahLockKeep" type="checkbox" checked><label for="cahLockKeep">이 기기에 로그인 유지</label></div>
         <div id="cahLockError" class="cah-lock-error hidden"></div>
         <button id="cahLockButton" class="button primary" type="submit" style="width:100%">잠금 해제</button>
+        <details id="cahLockAdvanced" class="cah-lock-help">
+          <summary>고급 설정 · 웹앱 주소 변경</summary>
+          <label class="field"><span>Apps Script 웹앱 주소</span>
+            <input id="cahLockUrl" type="url" inputmode="url" placeholder="기본 웹앱 주소 사용 중" spellcheck="false">
+          </label>
+          <p style="margin:0 0 8px">비워 두면 기본으로 내장된 교회 Apps Script 웹앱 주소로 연결합니다. 교회 Workspace 계정에서 새로 배포했을 때만 바꿔 넣으세요.</p>
+          <ol>
+            <li>기본 주소는 교회 행정 도우미 API의 <b>웹 앱 주소</b>(…/exec)입니다.</li>
+            <li>처음 설정할 때는 편집기에서 <code>firstSetup()</code>을 실행해 로그에 나온 <b>adminToken</b>을 관리자 토큰 칸에 넣습니다.</li>
+            <li>연결 정보는 이 브라우저에만 저장됩니다. 공개 저장소에는 어떤 비밀값도 들어가지 않습니다.</li>
+          </ol>
+        </details>
       </form>
-      <details class="cah-lock-help">
-        <summary>처음 설정하는 경우</summary>
-        <ol>
-          <li>교회 Workspace 계정에서 Apps Script 웹앱을 배포합니다(README 참고).</li>
-          <li>배포할 때 나오는 <b>웹 앱 주소</b>(…/exec)를 첫 칸에 붙여넣습니다.</li>
-          <li>편집기에서 <code>firstSetup()</code>을 실행해 로그에 나온 <b>adminToken</b>을 둘째 칸에 붙여넣습니다.</li>
-          <li>연결 정보는 이 브라우저에만 저장됩니다. 공개 저장소에는 어떤 값도 들어가지 않습니다.</li>
-        </ol>
-      </details>
     </div>
   </section>
 

@@ -10,10 +10,13 @@ const CAH_LS_MONTH_CACHE = 'cah_month_cache_v1';
 const CAH_SS_TOKEN = 'cah.sessionToken';
 const CAH = { url: '', token: '', keep: true };
 const CAH_LOOKS_LIKE_URL = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/(?:exec|dev)$/;
+/* 교회 Workspace 계정의 「교회 행정 도우미 API」 웹앱 주소(공개 엔드포인트).
+ * 관리자 토큰이 없으므로 이 주소 하나만으로는 데이터에 접근할 수 없습니다. */
+const CAH_DEFAULT_URL = 'https://script.google.com/macros/s/AKfycbyeeKgAZzTBekV98KKcdLhlWPUu9bZoFHxPHvEw_xj3AXkalcZJ57Q4AbK50OkWJpexxA/exec';
 
 function cahLoadConfig() {
   try {
-    CAH.url = localStorage.getItem(CAH_LS_URL) || '';
+    CAH.url = localStorage.getItem(CAH_LS_URL) || CAH_DEFAULT_URL;
     const savedToken = localStorage.getItem(CAH_LS_TOKEN);
     CAH.token = savedToken || sessionStorage.getItem(CAH_SS_TOKEN) || '';
     CAH.keep = !!savedToken;
@@ -152,7 +155,7 @@ function cahShowLock(message) {
   if (mobileNav) mobileNav.classList.add('hidden');
   if (!lock) return;
   lock.classList.remove('hidden');
-  document.getElementById('cahLockUrl').value = CAH.url || '';
+  document.getElementById('cahLockUrl').value = CAH.url || CAH_DEFAULT_URL;
   document.getElementById('cahLockToken').value = '';
   const errorBox = document.getElementById('cahLockError');
   if (message) {
@@ -161,9 +164,7 @@ function cahShowLock(message) {
   } else {
     errorBox.classList.add('hidden');
   }
-  document.getElementById('cahLockDesc').textContent = CAH.url
-    ? '관리자 토큰을 입력하면 잠금이 풀립니다.'
-    : 'Apps Script 웹앱 주소와 관리자 토큰을 입력해 연결하세요.';
+  document.getElementById('cahLockDesc').textContent = '관리자 토큰을 입력하면 잠금이 풀립니다.';
 }
 function cahShowApp() {
   const lock = document.getElementById('cahLock');
@@ -175,7 +176,7 @@ function cahShowApp() {
 }
 async function cahSubmitLock(event) {
   event.preventDefault();
-  const url = String(value('cahLockUrl') || '').trim();
+  const url = String(value('cahLockUrl') || '').trim() || CAH_DEFAULT_URL;
   const token = String(value('cahLockToken') || '').trim();
   const keep = !!document.getElementById('cahLockKeep').checked;
   const errorBox = document.getElementById('cahLockError');
@@ -216,6 +217,74 @@ async function cahSubmitLock(event) {
   } finally {
     button.disabled = false;
     button.textContent = '잠금 해제';
+  }
+}
+
+/* ---------- 초대 링크(#token=…&api=…) 자동 로그인 ----------
+ * 교역자에게는 https://…/church-admin-helper/#token=<토큰> 링크 하나만 나눠 주면
+ * 한 번 누르는 것으로 연결·저장까지 끝납니다. 토큰은 주소창에서 즉시 지웁니다. */
+function cahParseInviteHash(hash) {
+  const source = (hash === undefined || hash === null)
+    ? ((typeof location !== 'undefined' && location.hash) ? location.hash : '')
+    : String(hash);
+  const raw = source.replace(/^#/, '');
+  if (!raw) return null;
+  const params = {};
+  raw.split('&').forEach(function (part) {
+    if (!part) return;
+    const index = part.indexOf('=');
+    const key = index >= 0 ? part.slice(0, index) : part;
+    const val = index >= 0 ? part.slice(index + 1) : '';
+    try { params[decodeURIComponent(key)] = decodeURIComponent(val.replace(/\+/g, ' ')); }
+    catch (error) { params[key] = val; }
+  });
+  const token = String(params.token || '').trim();
+  if (!token) return null;
+  const api = String(params.api || '').trim();
+  return { token: token, api: api };
+}
+function cahClearInviteHash() {
+  try {
+    if (typeof location === 'undefined' || typeof history === 'undefined' || !history.replaceState) return;
+    if (!location.hash) return;
+    history.replaceState(null, '', location.pathname + location.search);
+  } catch (error) { /* 주소창을 못 바꾸면 저장은 그대로 진행합니다. */ }
+}
+async function cahAutoLoginFromHash() {
+  const invite = cahParseInviteHash();
+  if (!invite) return false;
+  const url = CAH_LOOKS_LIKE_URL.test(invite.api) ? invite.api : CAH_DEFAULT_URL;
+  const token = invite.token;
+  // 해시의 토큰은 검증을 기다리지 않고 주소창에서 바로 지웁니다.
+  cahClearInviteHash();
+  cahShowLock('');
+  const desc = document.getElementById('cahLockDesc');
+  if (desc) desc.textContent = '초대 링크로 연결을 확인하는 중입니다…';
+  const button = document.getElementById('cahLockButton');
+  if (button) { button.disabled = true; button.textContent = '연결 중…'; }
+  try {
+    const info = await cahFetch(url, { action: 'ping' }, 20000);
+    if (info && info.setupDone === false) {
+      throw new Error('서버 초기 설정이 필요합니다. Apps Script 편집기에서 firstSetup()을 먼저 실행하세요.');
+    }
+    const data = await cahFetch(url, { action: 'getBootstrapData', token: token, args: [] }, 90000);
+    CAH.url = url;
+    CAH.token = token;
+    CAH.keep = true;
+    cahPersistConfig();
+    state.data = data;
+    cahWriteCache(data);
+    applyServerInfoFromBootstrap(data, info);
+    state.dashboardWindow = buildLocalDashboardWindow(value('dashboardWeekDate') || data.nextIssueSunday);
+    cahShowApp();
+    renderAll();
+    showToast('초대 링크로 연결되었습니다.');
+    return true;
+  } catch (error) {
+    cahShowLock('초대 링크로 연결하지 못했습니다. ' + (error.message || '토큰을 확인하세요.'));
+    return false;
+  } finally {
+    if (button) { button.disabled = false; button.textContent = '잠금 해제'; }
   }
 }
 
@@ -369,6 +438,11 @@ function cahRenderInbox() {
       boot();
     });
 
+    /* 주소의 #token=… 이 바뀌어 들어오면(같은 탭에서 초대 링크를 붙여넣은 경우)에도 자동 로그인합니다. */
+    window.addEventListener('hashchange', function () {
+      if (cahParseInviteHash()) cahAutoLoginFromHash();
+    });
+
     function moveAnnualReminderSectionToSettings() {
       const section = document.querySelector('.annual-reminder-section');
       const settingsView = document.getElementById('view-settings');
@@ -419,6 +493,10 @@ function cahRenderInbox() {
 
     async function boot() {
       cahLoadConfig();
+      if (cahParseInviteHash()) {
+        await cahAutoLoginFromHash();
+        return;
+      }
       if (!CAH.url || !CAH.token) {
         cahShowLock('');
         return;
